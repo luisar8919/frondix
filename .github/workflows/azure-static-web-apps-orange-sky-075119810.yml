@@ -53,9 +53,7 @@ jobs:
           NEXT_PUBLIC_CULQI_PUBLIC_KEY: ${{ secrets.NEXT_PUBLIC_CULQI_PUBLIC_KEY }}
           NEXT_PUBLIC_PAYPAL_CLIENT_ID: ${{ secrets.NEXT_PUBLIC_PAYPAL_CLIENT_ID }}
           NEXT_PUBLIC_PAYPAL_PLAN_ID: ${{ secrets.NEXT_PUBLIC_PAYPAL_PLAN_ID }}
-          NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: ${{ secrets.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN }}
-          NEXT_PUBLIC_PADDLE_PRICE_ID: ${{ secrets.NEXT_PUBLIC_PADDLE_PRICE_ID }}
-          NEXT_PUBLIC_PADDLE_ENV: ${{ secrets.NEXT_PUBLIC_PADDLE_ENV }}
+          NEXT_PUBLIC_PAYPAL_PLAN_ID_ANUAL: ${{ secrets.NEXT_PUBLIC_PAYPAL_PLAN_ID_ANUAL }}
 
   close_pull_request_job:
     if: github.event_name == 'pull_request' && github.event.action == 'closed'

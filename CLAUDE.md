@@ -76,9 +76,11 @@ errores ya resueltos. Creado el 2026-11-26 (primer barrido completo del repo).
   `enviarPlantilla`, nunca texto libre), Telegram (`telegram.ts`, opt-in).
   2 crons (`api/cron/seguimiento-push` cada 6h, `api/cron/vencimientos-push`
   diario) disparados por GitHub Actions con `x-cron-secret`.
-- **Facturación/suscripción**: Culqi (tarjeta recurrente + Yape manual, sin
-  firma de webhook — mitigado reconfirmando contra la API), PayPal y Paddle
-  como alternativas internacionales (Paddle sí firma su webhook). FactPro para
+- **Facturación/suscripción**: Culqi (tarjeta recurrente + Yape manual, nacional)
+  y PayPal (alternativa internacional) — ninguno firma su webhook, mitigado
+  reconfirmando el estado real contra la API del proveedor en vez de confiar en
+  el body del evento. Paddle se quitó el 2026-12-01 (nunca se configuró en
+  producción, Culqi+PayPal ya cubren nacional/extranjero). FactPro para
   facturación electrónica SUNAT (entornos demo/producción).
 
 ## Deuda técnica conocida (ver barrido completo del 2026-11-26 en el historial de chat)

@@ -9,7 +9,6 @@ import { tieneSuscripcionActiva } from "@/lib/suscripcion";
 declare global {
   interface Window {
     paypal: any;
-    Paddle: any;
     Culqi: any;
     culqi: () => void;
   }
@@ -18,9 +17,6 @@ declare global {
 const PAYPAL_CLIENT_ID = process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID;
 const PAYPAL_PLAN_ID_MENSUAL = process.env.NEXT_PUBLIC_PAYPAL_PLAN_ID;
 const PAYPAL_PLAN_ID_ANUAL = process.env.NEXT_PUBLIC_PAYPAL_PLAN_ID_ANUAL;
-const PADDLE_CLIENT_TOKEN = process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN;
-const PADDLE_PRICE_ID_MENSUAL = process.env.NEXT_PUBLIC_PADDLE_PRICE_ID;
-const PADDLE_PRICE_ID_ANUAL = process.env.NEXT_PUBLIC_PADDLE_PRICE_ID_ANUAL;
 const CULQI_PUBLIC_KEY = process.env.NEXT_PUBLIC_CULQI_PUBLIC_KEY;
 
 type Ciclo = "mensual" | "anual";
@@ -31,7 +27,6 @@ const MONTO_CENTIMOS_POR_CICLO: Record<Ciclo, number> = { mensual: 50 * 100, anu
 export default function BillingPage() {
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [scriptPaypalListo, setScriptPaypalListo] = useState(false);
-  const [scriptPaddleListo, setScriptPaddleListo] = useState(false);
   const [empresaId, setEmpresaId] = useState<string | null>(null);
   const [planActivo, setPlanActivo] = useState<boolean | null>(null);
   const [pruebaHasta, setPruebaHasta] = useState<string | null>(null);
@@ -43,14 +38,13 @@ export default function BillingPage() {
   const [cobrandoCulqi, setCobrandoCulqi] = useState(false);
   const paypalRenderizadoPara = useRef<string | null>(null);
   const planIdPaypal = ciclo === "anual" ? PAYPAL_PLAN_ID_ANUAL : PAYPAL_PLAN_ID_MENSUAL;
-  const priceIdPaddle = ciclo === "anual" ? PADDLE_PRICE_ID_ANUAL : PADDLE_PRICE_ID_MENSUAL;
   // window.culqi() es una funcion global que Culqi.js llama sola al terminar
   // de tokenizar -- nunca recibe empresaId/ciclo como argumento, asi que lee
   // el valor MAS RECIENTE de un ref (si usara el estado directo, quedaria
   // pegada al valor que tenia la pagina cuando se cargo el script).
-  const culqiContextoRef = useRef({ empresaId: "", montoCentimos: 0 });
+  const culqiContextoRef = useRef({ empresaId: "", montoCentimos: 0, ciclo: "mensual" as Ciclo });
   useEffect(() => {
-    culqiContextoRef.current = { empresaId: empresaId ?? "", montoCentimos: MONTO_CENTIMOS_POR_CICLO[ciclo] };
+    culqiContextoRef.current = { empresaId: empresaId ?? "", montoCentimos: MONTO_CENTIMOS_POR_CICLO[ciclo], ciclo };
   }, [empresaId, ciclo]);
 
   async function cargarEstado() {
@@ -151,11 +145,11 @@ export default function BillingPage() {
       const { id: token } = window.Culqi.token;
       window.Culqi.close();
       setCobrandoCulqi(true);
-      const { empresaId: idActual, montoCentimos } = culqiContextoRef.current;
+      const { empresaId: idActual, montoCentimos, ciclo: cicloActual } = culqiContextoRef.current;
       const res = await fetch("/api/billing/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ empresaId: idActual, metodo: "tarjeta", token, montoCentimos }),
+        body: JSON.stringify({ empresaId: idActual, metodo: "tarjeta", token, montoCentimos, ciclo: cicloActual }),
       });
       const body = await res.json().catch(() => ({}));
       setCobrandoCulqi(false);
@@ -164,40 +158,12 @@ export default function BillingPage() {
     };
   }, []);
 
-  function cobrarConPaddle() {
-    if (!scriptPaddleListo || !empresaId || !priceIdPaddle) return;
-    window.Paddle.Checkout.open({
-      items: [{ priceId: priceIdPaddle, quantity: 1 }],
-      customData: { empresaId },
-      settings: { displayMode: "overlay" },
-    });
-  }
-
   return (
     <>
       {PAYPAL_CLIENT_ID && (PAYPAL_PLAN_ID_MENSUAL || PAYPAL_PLAN_ID_ANUAL) && (
         <Script
           src={`https://www.paypal.com/sdk/js?client-id=${PAYPAL_CLIENT_ID}&vault=true&intent=subscription`}
           onLoad={() => setScriptPaypalListo(true)}
-        />
-      )}
-      {PADDLE_CLIENT_TOKEN && (PADDLE_PRICE_ID_MENSUAL || PADDLE_PRICE_ID_ANUAL) && (
-        <Script
-          src="https://cdn.paddle.com/paddle/v2/paddle.js"
-          onLoad={() => {
-            if (process.env.NEXT_PUBLIC_PADDLE_ENV !== "live") window.Paddle.Environment.set("sandbox");
-            // Paddle no confirma el pago con un callback síncrono: avisa de verdad
-            // por el webhook (ver /api/billing/paddle/webhook). "checkout.completed"
-            // acá solo dispara un refresco optimista para no dejar la pantalla vieja
-            // mientras el webhook todavía no llegó.
-            window.Paddle.Initialize({
-              token: PADDLE_CLIENT_TOKEN,
-              eventCallback: (e: { name: string }) => {
-                if (e.name === "checkout.completed") setTimeout(cargarEstado, 2000);
-              },
-            });
-            setScriptPaddleListo(true);
-          }}
         />
       )}
       {CULQI_PUBLIC_KEY && (
@@ -283,12 +249,6 @@ export default function BillingPage() {
               <div id="paypal-buttons" key={ciclo} style={{ marginBottom: 10 }} />
             )}
 
-            {PADDLE_CLIENT_TOKEN && priceIdPaddle && (
-              <button type="button" className="btn btn-secundario btn-grande btn-bloque" onClick={cobrarConPaddle} disabled={!scriptPaddleListo}>
-                {scriptPaddleListo ? "Pagar con Paddle (tarjeta internacional)" : "Cargando Paddle..."}
-              </button>
-            )}
-
             {CULQI_PUBLIC_KEY && (
               <button
                 type="button"
@@ -302,7 +262,7 @@ export default function BillingPage() {
               </button>
             )}
 
-            {!PAYPAL_CLIENT_ID && !PADDLE_CLIENT_TOKEN && !CULQI_PUBLIC_KEY && (
+            {!PAYPAL_CLIENT_ID && !CULQI_PUBLIC_KEY && (
               <p className="alerta alerta-aviso" style={{ marginBottom: 0 }}>Falta configurar una pasarela de pago.</p>
             )}
           </>

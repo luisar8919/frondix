@@ -16,7 +16,9 @@ async function culqiFetch(path: string, options: RequestInit = {}) {
 
 // Tarjeta: suscripción automática real. El token viene del widget Culqi.js
 // del lado del cliente (nunca mandes el número de tarjeta a tu propio backend).
-export async function crearSuscripcionConTarjeta(email: string, tokenTarjeta: string) {
+// planId: por ciclo (ver CULQI_PLAN_ID_MENSUAL/CULQI_PLAN_ID_ANUAL en checkout/route.ts);
+// cae al mensual si todavía no existe un plan anual creado en Culqi.
+export async function crearSuscripcionConTarjeta(email: string, tokenTarjeta: string, planId: string = process.env.CULQI_PLAN_ID_MENSUAL!) {
   const customer = await culqiFetch("/customers", {
     method: "POST",
     body: JSON.stringify({ email }),
@@ -31,7 +33,7 @@ export async function crearSuscripcionConTarjeta(email: string, tokenTarjeta: st
   // el viejo quedó descontinuado). Ver https://apidocs.culqi.com/#tag/Suscripciones.
   const subscription = await culqiFetch("/recurrent/subscriptions/create", {
     method: "POST",
-    body: JSON.stringify({ card_id: card.id, plan_id: process.env.CULQI_PLAN_ID, tyc: true }),
+    body: JSON.stringify({ card_id: card.id, plan_id: planId, tyc: true }),
   });
 
   return { customerId: customer.id, cardId: card.id, subscriptionId: subscription.id };

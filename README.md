@@ -44,7 +44,7 @@ recordatorios por WhatsApp Cloud API.
 2. **Variables de entorno**: copia `.env.example` a `.env.local` y completa:
    - `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` — en Supabase > Settings > API.
    - `NEXT_PUBLIC_CULQI_PUBLIC_KEY` / `CULQI_SECRET_KEY` — en culqi.com, llaves de prueba primero.
-   - `CULQI_PLAN_ID` — crea un plan en Culqi Dashboard > Suscripciones > Planes (monto, moneda PEN, frecuencia mensual) y copia su id.
+   - `CULQI_PLAN_ID_MENSUAL` / `CULQI_PLAN_ID_ANUAL` — crea 2 planes en Culqi Dashboard > Suscripciones > Planes (monto y moneda PEN, uno con frecuencia mensual y otro anual) y copia sus ids. Sin `CULQI_PLAN_ID_ANUAL`, elegir "Anual" y pagar con Culqi cobra el plan mensual igual (no rompe el checkout, pero cobra mal).
    - `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` — en developers.facebook.com, tu app > WhatsApp > API Setup.
    - `WHATSAPP_VERIFY_TOKEN` — cualquier texto secreto que tú inventes, se usa solo para que Meta confirme el webhook.
    - `ANTHROPIC_API_KEY` — en console.anthropic.com > API Keys. Solo hace falta para "Sugerir con IA" en el asistente de Crear módulos (estructura de Excel muy desordenada); sin ella, esa función avisa que falta configurarla y todo lo demás sigue funcionando.
@@ -52,7 +52,6 @@ recordatorios por WhatsApp Cloud API.
    - `FIREBASE_PROJECT_ID` / `FIREBASE_CLIENT_EMAIL` / `FIREBASE_PRIVATE_KEY` — en Firebase Console > Configuración del proyecto > Cuentas de servicio > Generar nueva clave privada. Habilita las notificaciones push a la app móvil (avisa cuando un cliente con seguimiento activado no vuelve a comprar); sin ellas, el checkbox "Avisarme en la app" sigue guardándose pero no sale ninguna notificación.
    - `CRON_SECRET` — cualquier texto secreto que tú inventes. Lo usa `.github/workflows/seguimiento-push.yml` (configúralo también como secret de ese repo en GitHub) para autorizar la llamada a `/api/cron/seguimiento-push` cada 6 horas.
    - `NEXT_PUBLIC_PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` / `NEXT_PUBLIC_PAYPAL_PLAN_ID` — en developer.paypal.com > tu app. El plan (precio mensual en USD) se crea en el dashboard de PayPal y su id va en `NEXT_PUBLIC_PAYPAL_PLAN_ID`. `PAYPAL_ENV` en `sandbox` o `live`. Sin estas variables, el botón de PayPal simplemente no aparece en Plan y pagos.
-   - `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` / `NEXT_PUBLIC_PADDLE_PRICE_ID` / `PADDLE_API_KEY` / `PADDLE_WEBHOOK_SECRET` — en paddle.com > Developer Tools. El precio mensual se crea en el dashboard de Paddle y su id va en `NEXT_PUBLIC_PADDLE_PRICE_ID`; `PADDLE_WEBHOOK_SECRET` sale al crear el endpoint de notificaciones (Developer Tools > Notifications) y confirma que los webhooks vienen de verdad de Paddle. `PADDLE_ENV`/`NEXT_PUBLIC_PADDLE_ENV` en `sandbox` o `live`. Sin estas variables, el botón de Paddle no aparece.
 
 3. **Instalar y correr**:
    ```

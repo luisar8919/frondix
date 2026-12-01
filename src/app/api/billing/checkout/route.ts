@@ -8,7 +8,7 @@ export async function POST(req: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user || !user.email) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
 
-  const { empresaId, metodo, token, montoCentimos } = await req.json();
+  const { empresaId, metodo, token, montoCentimos, ciclo } = await req.json();
   if (!empresaId || !token || !["tarjeta", "yape"].includes(metodo)) {
     return NextResponse.json({ error: "Faltan datos: empresaId, metodo (tarjeta|yape), token" }, { status: 400 });
   }
@@ -20,7 +20,10 @@ export async function POST(req: NextRequest) {
 
   try {
     if (metodo === "tarjeta") {
-      const { customerId, subscriptionId } = await crearSuscripcionConTarjeta(user.email, token);
+      // Plan anual solo si ya se creó en Culqi (CULQI_PLAN_ID_ANUAL) -- sin esa
+      // variable, cae al plan mensual de siempre, nunca rompe el checkout.
+      const planId = ciclo === "anual" && process.env.CULQI_PLAN_ID_ANUAL ? process.env.CULQI_PLAN_ID_ANUAL : process.env.CULQI_PLAN_ID_MENSUAL!;
+      const { customerId, subscriptionId } = await crearSuscripcionConTarjeta(user.email, token, planId);
       const { error } = await admin.from("suscripciones").upsert({
         empresa_id: empresaId,
         culqi_customer_id: customerId,
