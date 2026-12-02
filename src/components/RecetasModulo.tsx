@@ -51,30 +51,41 @@ export default function RecetasModulo({
   }
 
   // Activa una plantilla que hoy no aplica SOLO porque le falta un campo que
-  // se puede agregar solo (rc.columnaFaltante) -- agrega la columna, rellena
-  // las filas existentes con el valor por defecto (rellenar_campo_nuevo) y
-  // activa la regla, todo en el mismo PUT.
+  // se puede agregar solo (rc.columnaFaltante) -- en 2 pasos:
+  // 1) agrega la columna SIN key (el PUT la trata como campo nuevo y le
+  //    genera una key real, igual que "Editar tabla y campos" -- mandarle acá
+  //    la key fija de recetas.ts la rechaza, esa ruta solo acepta keys que ya
+  //    existan en la tabla, es la misma que usa el editor manual de campos).
+  // 2) con la key real ya conocida (viene en la respuesta), arma y activa la
+  //    regla + rellena las filas existentes con el valor por defecto
+  //    (rellenar_campo_nuevo), en un segundo PUT.
   async function activarConCampoFaltante(rc: PlantillaAutomatizacion) {
     const info = rc.columnaFaltante?.(columnas, nombre);
     if (!info) return;
     setOcupada(rc.clave);
     setMensaje(null);
-    const nuevasColumnas = [...columnas, info.columna];
+    const { key: _keyIgnorada, ...propuestaNueva } = info.columna;
+    const r1 = await enviarConfirmando(`/api/datasets/${datasetId}`, "PUT", { columnas: [...columnas, propuestaNueva] });
+    if (r1.cancelado) return setOcupada(null);
+    if (!r1.ok) { setOcupada(null); return setMensaje({ tipo: "error", texto: r1.body.error ?? "No se pudo agregar el campo" }); }
+    const nuevasColumnas: Columna[] = r1.body.columnas;
+    const colNueva = nuevasColumnas.find((c) => !columnas.some((viejo) => viejo.key === c.key));
+    if (!colNueva) { setOcupada(null); return setMensaje({ tipo: "error", texto: "No se encontró el campo recién creado" }); }
+
     const valor = borradores[rc.clave] ?? rc.valorPorDefecto;
     const nuevasReglas = aplicarPlantilla(reglas, rc, nuevasColumnas, valor, true);
-    const r = await enviarConfirmando(`/api/datasets/${datasetId}`, "PUT", {
-      columnas: nuevasColumnas,
+    const r2 = await enviarConfirmando(`/api/datasets/${datasetId}`, "PUT", {
       reglas: nuevasReglas,
-      rellenarCampo: { key: info.columna.key, valor: info.valorDefecto },
+      rellenarCampo: { key: colNueva.key, valor: info.valorDefecto },
     });
     setOcupada(null);
-    if (r.cancelado) return;
-    if (!r.ok) return setMensaje({ tipo: "error", texto: r.body.error ?? "No se pudo guardar" });
-    onColumnasActualizadas?.(r.body.columnas ?? nuevasColumnas);
-    onGuardado(r.body.reglas ?? nuevasReglas);
+    if (r2.cancelado) return;
+    if (!r2.ok) return setMensaje({ tipo: "error", texto: r2.body.error ?? "No se pudo activar la automatización" });
+    onColumnasActualizadas?.(nuevasColumnas);
+    onGuardado(r2.body.reglas ?? nuevasReglas);
     setMensaje({
       tipo: "ok",
-      texto: `Se activó "${rc.titulo}". Se agregó el campo "${info.columna.label}" (con ${info.valorDefecto === "" ? "vacío" : `"${info.valorDefecto}"`} por defecto en los registros existentes).`,
+      texto: `Se activó "${rc.titulo}". Se agregó el campo "${colNueva.label}" (con ${info.valorDefecto === "" ? "vacío" : `"${info.valorDefecto}"`} por defecto en los registros existentes).`,
       verStock: rc.clave === "stock_bajo",
     });
   }
