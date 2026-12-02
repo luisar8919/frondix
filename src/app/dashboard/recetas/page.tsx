@@ -67,6 +67,7 @@ export default function RecetasPage() {
           columnas={m.columnas}
           reglas={m.reglas}
           onGuardado={(reglas) => setModulos((ms) => ms?.map((x) => (x.datasetId === m.datasetId ? { ...x, reglas } : x)) ?? ms)}
+          onColumnasActualizadas={(columnas) => setModulos((ms) => ms?.map((x) => (x.datasetId === m.datasetId ? { ...x, columnas } : x)) ?? ms)}
         />
       ))}
     </>

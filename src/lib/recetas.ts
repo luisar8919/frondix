@@ -47,6 +47,23 @@ export interface PlantillaAutomatizacion {
   construir: (columnas: Columna[], valor: string) => Omit<Regla, "id"> | null;
   coincideCon: (regla: Regla, columnas: Columna[]) => boolean;
   extraerValor: (regla: Regla) => string;
+  // Cuando `aplicaA` da false SOLO porque falta UNA columna puntual (no porque
+  // el módulo sea de otro tipo), esto devuelve esa columna lista para crear +
+  // el valor por defecto para rellenar en las filas YA EXISTENTES (ver
+  // migración 47, rellenar_campo_nuevo) -- así la UI puede ofrecer "Activar"
+  // igual, agregando el campo sola, en vez de solo mostrar el requisito
+  // apagado. Devuelve null si no hay nada seguro que agregar: ya existe una
+  // columna con esa clave (editarla no es "agregar"), o automatizaciones como
+  // ajustar_stock/descontar_insumos_por_venta que necesitan un ENLACE manual
+  // a otro módulo que no se puede adivinar solo. A propósito NO se ofrece
+  // para cliente_por_defecto/seguimiento_automatico/aviso_registro_grande:
+  // agregar rol "cliente" o "monto" reclasifica el módulo entero como
+  // "ventas" en tipoModulo() (roles.ts) si ya tiene "producto" -- un efecto
+  // secundario grande (aparece en Reportes de ingresos) para algo que se
+  // presenta como "prender un aviso", así que esos 3 se quedan con el
+  // comportamiento de siempre (apagados hasta que el campo se agregue a mano
+  // desde "Editar tabla y campos", a conciencia).
+  columnaFaltante?: (columnas: Columna[], nombre: string) => { columna: Columna; valorDefecto: string | number } | null;
 }
 
 const col = (columnas: Columna[], rol: string) => columnas.find((c) => c.rol === rol);
@@ -151,6 +168,10 @@ export const PLANTILLAS_AUTOMATIZACION: PlantillaAutomatizacion[] = [
     // + solo creación.
     coincideCon: (r) => r.accion.tipo === "enviar_correo_cliente" && r.condicion.tipo === "siempre" && !!r.evento && r.evento.length === 1 && r.evento[0] === "creacion",
     extraerValor: (r) => (r.accion.tipo === "enviar_correo_cliente" ? r.accion.mensaje : ""),
+    columnaFaltante: (columnas) => {
+      if (col(columnas, "correo") || columnas.some((c) => c.key === "correo")) return null;
+      return { columna: { key: "correo", label: "Correo electrónico", tipo: "texto", rol: "correo", sospechosa: false }, valorDefecto: "" };
+    },
   },
   {
     clave: "aviso_eliminacion",
@@ -197,6 +218,10 @@ export const PLANTILLAS_AUTOMATIZACION: PlantillaAutomatizacion[] = [
       return !!cEstado && r.accion.tipo === "excluir_de_reportes" && (r.condicion.tipo === "campo" || r.condicion.tipo === "estado") && r.condicion.columnaKey === cEstado.key;
     },
     extraerValor: valorCondicionCampo,
+    columnaFaltante: (columnas) => {
+      if (columnas.some((c) => c.key === "estado")) return null; // ya hay una columna "estado", pero sin lista cerrada -- no es un campo "faltante", hay que editarla a mano
+      return { columna: { key: "estado", label: "Estado", tipo: "texto", rol: "estado", sospechosa: false, opcionesFijas: ["Activo", "Cancelado"] }, valorDefecto: "Activo" };
+    },
   },
   {
     clave: "cliente_por_defecto",
@@ -261,6 +286,10 @@ export const PLANTILLAS_AUTOMATIZACION: PlantillaAutomatizacion[] = [
       return !!cMin && r.accion.tipo === "notificacion_push" && r.accion.titulo === "Stock bajo" && r.condicion.tipo === "campo" && r.condicion.columnaKey === "cantidad" && r.condicion.compararColumnaKey === cMin.key;
     },
     extraerValor: () => "",
+    columnaFaltante: (columnas) => {
+      if (!esStock(columnas) || col(columnas, "stock_minimo") || columnas.some((c) => c.key === "stock_minimo")) return null;
+      return { columna: { key: "stock_minimo", label: "Stock mínimo", tipo: "numero", rol: "stock_minimo", sospechosa: false }, valorDefecto: 0 };
+    },
   },
   {
     clave: "descontar_insumos_por_venta",

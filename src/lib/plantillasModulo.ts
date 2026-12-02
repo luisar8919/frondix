@@ -90,18 +90,24 @@ export function plantillaServiciosInsumos(): Columna[] {
 }
 
 // Plantillas extra (más allá de Ventas/Compras) para negocios que ya pasaron
-// el estadio básico. Regla seguida en TODAS: nunca combinar "producto" con
-// "monto" en el mismo módulo (tipoModulo las clasificaría como "ventas" y
-// aparecerían en el tab de Ventas/reportes de ingresos, que no es lo que son)
-// -- cuando el módulo necesita descripción + importe junto, el importe usa
-// "costo" en vez de "monto" (no dispara esa reclasificación). Tampoco se usan
-// los roles "cliente"/"proveedor" salvo que el módulo sea de verdad eso (acá
-// ninguno lo es), para no mezclarlos con las pestañas Ventas/Compras ni con
-// Clientes/Proveedores. Y ningún campo de cantidad se llama literal
-// "Cantidad" junto a un campo "producto": esStock() (stock.ts) detecta un
-// módulo de Stock por la combinación exacta clave "cantidad" + rol
-// "producto", así que un nombre más descriptivo ("Cantidad producida",
-// "Cantidad perdida"...) evita que estas plantillas se confundan con Stock.
+// el estadio básico. Regla seguida en la mayoría (Gastos, Cuentas por pagar,
+// Activos fijos, Importaciones, Mermas, Producción, Reservas, Traslados):
+// nunca combinar "producto" con "monto" en el mismo módulo (tipoModulo las
+// clasificaría como "ventas" y aparecerían en el tab de Ventas/reportes de
+// ingresos, que no es lo que son) -- cuando el módulo necesita descripción +
+// importe junto, el importe usa "costo" en vez de "monto" (no dispara esa
+// reclasificación). Tampoco se usan los roles "cliente"/"proveedor" salvo que
+// el módulo sea de verdad eso, para no mezclarlos con las pestañas Ventas/
+// Compras ni con Clientes/Proveedores.
+// EXCEPCIÓN a propósito (2026-12-02): Órdenes de servicio y Consignación SÍ
+// usan "cliente" + "monto" reales -- un trabajo cobrado o mercadería vendida
+// en consignación ES un ingreso real, no debía quedar afuera de Reportes ni
+// de las automatizaciones de seguimiento de clientes/aviso de monto grande.
+// Y ningún campo de cantidad se llama literal "Cantidad" junto a un campo
+// "producto": esStock() (stock.ts) detecta un módulo de Stock por la
+// combinación exacta clave "cantidad" + rol "producto", así que un nombre más
+// descriptivo ("Cantidad producida", "Cantidad perdida"...) evita que estas
+// plantillas se confundan con Stock.
 
 export function plantillaGastos(): Columna[] {
   return [
@@ -145,14 +151,20 @@ export function plantillaActivosFijos(): Columna[] {
   ];
 }
 
+// rol "cliente" en Cliente y "monto" (no "costo") en Monto cobrado (2026-12-02,
+// antes ninguno de los 2 tenía rol real): un trabajo entregado y cobrado ES una
+// venta real -- sin esto, Órdenes de servicio ni siquiera sumaba en Reportes de
+// ingresos, y tipoModulo() (roles.ts) la clasifica "ventas" automáticamente con
+// este cambio (cliente+producto ya alcanza), habilitando además las
+// automatizaciones de seguimiento de clientes y aviso de monto grande.
 export function plantillaOrdenesServicio(): Columna[] {
   return [
     { key: "fecha", label: "Fecha", tipo: "fecha", rol: "fecha", sospechosa: false },
-    { key: "cliente", label: "Cliente", tipo: "texto", rol: null, sospechosa: false },
+    { key: "cliente", label: "Cliente", tipo: "texto", rol: "cliente", sospechosa: false },
     { key: "telefono", label: "Teléfono", tipo: "texto", rol: "telefono", sospechosa: false },
     { key: "trabajo", label: "Trabajo a realizar", tipo: "texto", rol: "producto", sospechosa: false },
     { key: "estado", label: "Estado", tipo: "texto", rol: "estado", sospechosa: false, opcionesFijas: ["Pendiente", "En proceso", "Entregado", "Cancelado"] },
-    { key: "monto", label: "Monto cobrado", tipo: "numero", rol: "costo", sospechosa: false },
+    { key: "monto", label: "Monto cobrado", tipo: "numero", rol: "monto", sospechosa: false },
   ];
 }
 
@@ -176,14 +188,19 @@ export function plantillaProduccion(): Columna[] {
   ];
 }
 
+// Mismo criterio que Órdenes de servicio (2026-12-02): "lugar" con rol "cliente"
+// y "monto_a_cobrar" con rol "monto" (antes "costo") -- es dinero que te deben
+// por mercadería ya vendida, un ingreso real, no un gasto. Se reclasifica como
+// "ventas" en tipoModulo() y habilita seguimiento de clientes / aviso de monto
+// grande, igual que Órdenes de servicio.
 export function plantillaConsignacion(): Columna[] {
   return [
     { key: "fecha", label: "Fecha", tipo: "fecha", rol: "fecha", sospechosa: false },
-    { key: "lugar", label: "Local / lugar", tipo: "texto", rol: null, sospechosa: false },
+    { key: "lugar", label: "Local / lugar", tipo: "texto", rol: "cliente", sospechosa: false },
     { key: "producto", label: "Producto", tipo: "texto", rol: "producto", sospechosa: false },
     { key: "cantidad_entregada", label: "Cantidad entregada", tipo: "numero", rol: null, sospechosa: false },
     { key: "cantidad_vendida", label: "Cantidad vendida", tipo: "numero", rol: null, sospechosa: false },
-    { key: "monto_a_cobrar", label: "Monto a cobrar", tipo: "numero", rol: "costo", sospechosa: false },
+    { key: "monto_a_cobrar", label: "Monto a cobrar", tipo: "numero", rol: "monto", sospechosa: false },
   ];
 }
 
@@ -366,7 +383,7 @@ export const PLANTILLAS_EXTRA = [
   { clave: "cuentas_por_pagar", nombre: "Cuentas por pagar", descripcion: "Lo que tú le debes a proveedores o servicios, con fecha de vencimiento.", categoria: "finanzas", columnas: plantillaCuentasPorPagar, reglasSugeridas: undefined },
   { clave: "activos_fijos", nombre: "Activos fijos", descripcion: "Maquinaria, computadoras, vehículos del negocio (no para vender).", categoria: "finanzas", columnas: plantillaActivosFijos, reglasSugeridas: undefined },
   { clave: "importaciones", nombre: "Importaciones", descripcion: "Costo real de lo que traes del extranjero: producto, flete y aduana juntos.", categoria: "finanzas", columnas: plantillaImportaciones, reglasSugeridas: undefined },
-  { clave: "ordenes_servicio", nombre: "Órdenes de servicio", descripcion: "Para talleres y reparaciones: seguir un trabajo desde que entra hasta que se entrega.", categoria: "servicios", columnas: plantillaOrdenesServicio, reglasSugeridas: undefined },
+  { clave: "ordenes_servicio", nombre: "Órdenes de servicio", descripcion: "Para talleres y reparaciones: seguir un trabajo desde que entra hasta que se entrega.", categoria: "servicios", columnas: plantillaOrdenesServicio, reglasSugeridas: () => reglaExcluirCancelado("Cancelado") },
   { clave: "delivery", nombre: "Delivery / pedidos a domicilio", descripcion: "Pedidos con dirección de entrega y repartidor, hasta que se marcan entregados.", categoria: "servicios", columnas: plantillaDelivery, reglasSugeridas: () => reglaExcluirCancelado("Cancelado") },
   { clave: "alquiler_equipos", nombre: "Alquiler de equipos", descripcion: "Qué prestaste, a quién y cuándo tiene que devolverlo.", categoria: "servicios", columnas: plantillaAlquilerEquipos, reglasSugeridas: () => reglaExcluirCancelado("Cancelado") },
   { clave: "mermas", nombre: "Mermas / pérdidas", descripcion: "Productos vencidos, dañados o perdidos, separado de las ventas reales.", categoria: "stock_local", columnas: plantillaMermas, reglasSugeridas: undefined },

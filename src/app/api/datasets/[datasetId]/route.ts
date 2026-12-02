@@ -52,13 +52,18 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
   if ("error" in c) return c.error;
   const { supabase, datasetId, actual, incluyeIgvActual, monedaActual, reglasActual, otras } = c;
 
-  const { nombre, columnas, incluyeIgv, moneda, reglas, confirmar } = (await req.json().catch(() => ({}))) as {
+  const { nombre, columnas, incluyeIgv, moneda, reglas, confirmar, rellenarCampo } = (await req.json().catch(() => ({}))) as {
     nombre?: string;
     columnas?: ColumnaPropuesta[];
     incluyeIgv?: boolean;
     moneda?: string;
     reglas?: Regla[];
     confirmar?: boolean;
+    // Catálogo de automatizaciones ("columnaFaltante", recetas.ts): al activar
+    // una automatización que necesitaba un campo que el módulo no tenía, el
+    // campo ya viene en `columnas` -- esto solo rellena las filas YA
+    // EXISTENTES con un valor por defecto, para que no queden vacías/undefined.
+    rellenarCampo?: { key: string; valor: string | number };
   };
 
   const nombreFinal = (nombre ?? actual.nombre).trim();
@@ -88,6 +93,15 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
     if (e) {
       return NextResponse.json(
         { error: `La estructura se guardó, pero no se pudieron borrar los datos del campo quitado (¿falta ejecutar la migración 04?): ${e.message}` },
+        { status: 500 }
+      );
+    }
+  }
+  if (rellenarCampo) {
+    const { error: e } = await supabase.rpc("rellenar_campo_nuevo", { p_dataset: datasetId, p_key: rellenarCampo.key, p_valor: rellenarCampo.valor });
+    if (e) {
+      return NextResponse.json(
+        { error: `La estructura se guardó, pero no se pudo rellenar el campo nuevo en los registros existentes (¿falta ejecutar la migración 47?): ${e.message}` },
         { status: 500 }
       );
     }

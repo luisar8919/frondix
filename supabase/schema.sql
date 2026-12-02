@@ -191,6 +191,19 @@ $$;
 revoke all on function public.quitar_columna(uuid, text) from public, anon;
 grant execute on function public.quitar_columna(uuid, text) to authenticated;
 
+-- Rellena con un valor por defecto la clave p_key en los registros que todavía
+-- no la tengan (migracion 47) -- al activar una automatización del Catálogo
+-- que necesita un campo nuevo (ej. "Stock mínimo"). Mismo criterio que
+-- quitar_columna de arriba.
+create or replace function public.rellenar_campo_nuevo(p_dataset uuid, p_key text, p_valor jsonb) returns void
+  language sql security invoker set search_path = public as $$
+  update public.records set data = data || jsonb_build_object(p_key, p_valor), updated_at = now()
+  where dataset_id = p_dataset and not (data ? p_key)
+$$;
+
+revoke all on function public.rellenar_campo_nuevo(uuid, text, jsonb) from public, anon;
+grant execute on function public.rellenar_campo_nuevo(uuid, text, jsonb) to authenticated;
+
 -- Limites de uso (migracion 05): registro de llamadas a "Sugerir con IA" para limitar
 -- cuantas puede hacer una empresa por hora. Sin policies: solo el servidor (llave de
 -- servicio) lo lee/escribe; RLS activado por defecto lo cierra a cualquier otro rol.

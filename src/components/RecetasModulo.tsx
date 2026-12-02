@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import type { Columna } from "@/lib/excel-parser";
 import type { Regla } from "@/lib/reglas";
 import { PLANTILLAS_AUTOMATIZACION, aplicarPlantilla, type PlantillaAutomatizacion } from "@/lib/recetas";
@@ -20,16 +21,21 @@ export default function RecetasModulo({
   columnas,
   reglas,
   onGuardado,
+  onColumnasActualizadas,
 }: {
   datasetId: string;
   nombre: string;
   columnas: Columna[];
   reglas: Regla[];
   onGuardado: (reglas: Regla[]) => void;
+  // Solo se llama cuando "Activar" agregó un campo que faltaba (columnaFaltante,
+  // ver recetas.ts) -- el padre debe refrescar su copia de `columnas` para que
+  // ReglasModulo y el resto de la pantalla vean el campo nuevo sin recargar.
+  onColumnasActualizadas?: (columnas: Columna[]) => void;
 }) {
   const [borradores, setBorradores] = useState<Record<string, string>>({});
   const [ocupada, setOcupada] = useState<string | null>(null);
-  const [mensaje, setMensaje] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
+  const [mensaje, setMensaje] = useState<{ tipo: "ok" | "error"; texto: string; verStock?: boolean } | null>(null);
 
   async function aplicar(rc: PlantillaAutomatizacion, activar: boolean) {
     setOcupada(rc.clave);
@@ -42,6 +48,35 @@ export default function RecetasModulo({
     if (r.cancelado) return;
     if (!r.ok) return setMensaje({ tipo: "error", texto: r.body.error ?? "No se pudo guardar" });
     onGuardado(r.body.reglas ?? nuevas);
+  }
+
+  // Activa una plantilla que hoy no aplica SOLO porque le falta un campo que
+  // se puede agregar solo (rc.columnaFaltante) -- agrega la columna, rellena
+  // las filas existentes con el valor por defecto (rellenar_campo_nuevo) y
+  // activa la regla, todo en el mismo PUT.
+  async function activarConCampoFaltante(rc: PlantillaAutomatizacion) {
+    const info = rc.columnaFaltante?.(columnas, nombre);
+    if (!info) return;
+    setOcupada(rc.clave);
+    setMensaje(null);
+    const nuevasColumnas = [...columnas, info.columna];
+    const valor = borradores[rc.clave] ?? rc.valorPorDefecto;
+    const nuevasReglas = aplicarPlantilla(reglas, rc, nuevasColumnas, valor, true);
+    const r = await enviarConfirmando(`/api/datasets/${datasetId}`, "PUT", {
+      columnas: nuevasColumnas,
+      reglas: nuevasReglas,
+      rellenarCampo: { key: info.columna.key, valor: info.valorDefecto },
+    });
+    setOcupada(null);
+    if (r.cancelado) return;
+    if (!r.ok) return setMensaje({ tipo: "error", texto: r.body.error ?? "No se pudo guardar" });
+    onColumnasActualizadas?.(r.body.columnas ?? nuevasColumnas);
+    onGuardado(r.body.reglas ?? nuevasReglas);
+    setMensaje({
+      tipo: "ok",
+      texto: `Se activó "${rc.titulo}". Se agregó el campo "${info.columna.label}" (con ${info.valorDefecto === "" ? "vacío" : `"${info.valorDefecto}"`} por defecto en los registros existentes).`,
+      verStock: rc.clave === "stock_bajo",
+    });
   }
 
   // Específicas: solo tiene sentido mostrarlas si de verdad aplican a este
@@ -58,6 +93,7 @@ export default function RecetasModulo({
     const valorActual = borradores[rc.clave] ?? (existente ? rc.extraerValor(existente) : rc.valorPorDefecto);
     const opciones = rc.opcionesValor?.(columnas) ?? null;
     const trabajando = ocupada === rc.clave;
+    const campoFaltante = !aplica ? rc.columnaFaltante?.(columnas, nombre) : null;
 
     return (
       <div
@@ -79,7 +115,18 @@ export default function RecetasModulo({
         <p className="suave pequeno" style={{ margin: "8px 0 10px" }}>{rc.descripcion(valorActual || rc.valorPorDefecto)}</p>
 
         {!aplica ? (
-          <p className="suave pequeno" style={{ fontStyle: "italic", margin: "0 0 10px" }}>No disponible: {rc.requisito}</p>
+          campoFaltante ? (
+            <>
+              <p className="suave pequeno" style={{ margin: "0 0 10px" }}>
+                Le falta el campo &quot;{campoFaltante.columna.label}&quot; -- lo podemos agregar solo.
+              </p>
+              <button type="button" className="btn btn-primario" disabled={trabajando} onClick={() => activarConCampoFaltante(rc)}>
+                {trabajando ? "Activando..." : "Activar (agrega el campo)"}
+              </button>
+            </>
+          ) : (
+            <p className="suave pequeno" style={{ fontStyle: "italic", margin: "0 0 10px" }}>No disponible: {rc.requisito}</p>
+          )
         ) : (
           <>
             {rc.tipoValor !== "ninguno" && (
@@ -151,7 +198,17 @@ export default function RecetasModulo({
           {generales.map(tarjetaReceta)}
         </div>
 
-        {mensaje && <p className={`alerta ${mensaje.tipo === "ok" ? "alerta-ok" : "alerta-error"}`} role="status" style={{ marginTop: 14 }}>{mensaje.texto}</p>}
+        {mensaje && (
+          <p className={`alerta ${mensaje.tipo === "ok" ? "alerta-ok" : "alerta-error"}`} role="status" style={{ marginTop: 14 }}>
+            {mensaje.texto}
+            {mensaje.verStock && (
+              <>
+                {" "}
+                <Link href={`/dashboard/${datasetId}`}>Ir a Stock para editar el stock mínimo real de cada producto.</Link>
+              </>
+            )}
+          </p>
+        )}
       </div>
     </>
   );
