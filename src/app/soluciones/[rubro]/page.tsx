@@ -42,7 +42,7 @@ export default async function LandingRubroPage({ params }: { params: Promise<{ r
       </header>
 
       <main>
-        <section className="contenedor hero" style={{ gridTemplateColumns: "1fr" }}>
+        <section className="contenedor hero">
           <div>
             <span className="eyebrow">{landing.eyebrow}</span>
             <h1>{landing.h1}</h1>
@@ -52,6 +52,12 @@ export default async function LandingRubroPage({ params }: { params: Promise<{ r
               <a href="#agenda" className="btn btn-secundario btn-grande">Agenda una reunión</a>
             </div>
             <p className="ayuda" style={{ marginTop: 14 }}>Gratis para empezar. Sin tarjeta.</p>
+          </div>
+
+          <div className="tarjeta tarjeta-elevada maqueta" aria-hidden="true">
+            <div className="maqueta-barra"><span /><span /><span /></div>
+            {/* eslint-disable-next-line @next/next/no-img-element -- captura estática, no hace falta el pipeline de next/image para 7 imágenes fijas */}
+            <img src={landing.captura} alt="" style={{ display: "block", width: "100%" }} />
           </div>
         </section>
 

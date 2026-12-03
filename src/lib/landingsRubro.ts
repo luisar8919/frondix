@@ -11,11 +11,15 @@ export interface LandingRubro {
   metaDescription: string;
   moduloDestacado: string; // módulo real de PLANTILLAS_EXTRA que resuelve el dolor
   dolores: { titulo: string; texto: string }[];
+  // Captura real del módulo de este rubro ya lleno de datos (public/capturas/<slug>.jpg) --
+  // sacada de una cuenta de muestra, no de datos de ningún cliente real.
+  captura: string;
 }
 
 export const LANDINGS_RUBRO: LandingRubro[] = [
   {
     slug: "bodegas",
+    captura: "/capturas/bodegas.jpg",
     keyword: "control de inventario para bodega",
     eyebrow: "Para bodegas y minimarkets",
     h1: "Controla el stock de tu bodega sin perder ventas",
@@ -33,6 +37,7 @@ export const LANDINGS_RUBRO: LandingRubro[] = [
   },
   {
     slug: "talleres",
+    captura: "/capturas/talleres.jpg",
     keyword: "software para taller mecánico",
     eyebrow: "Para talleres y servicios",
     h1: "Órdenes de servicio con seguimiento automático, sin perder ningún trabajo",
@@ -50,6 +55,7 @@ export const LANDINGS_RUBRO: LandingRubro[] = [
   },
   {
     slug: "restaurantes",
+    captura: "/capturas/restaurantes.jpg",
     keyword: "sistema de pedidos para restaurante",
     eyebrow: "Para restaurantes con delivery",
     h1: "Organiza tus pedidos de delivery sin depender de un Excel",
@@ -67,6 +73,7 @@ export const LANDINGS_RUBRO: LandingRubro[] = [
   },
   {
     slug: "alquileres",
+    captura: "/capturas/alquileres.jpg",
     keyword: "sistema para alquiler de equipos",
     eyebrow: "Para alquiler de equipos y propiedades",
     h1: "Lleva el control de tus alquileres y vencimientos sin perder ninguno",
@@ -84,6 +91,7 @@ export const LANDINGS_RUBRO: LandingRubro[] = [
   },
   {
     slug: "consignacion",
+    captura: "/capturas/consignacion.jpg",
     keyword: "control de consignación excel",
     eyebrow: "Para artesanos y ventas por consignación",
     h1: "Sabe qué se vendió en consignación sin perder la cuenta",
@@ -101,6 +109,7 @@ export const LANDINGS_RUBRO: LandingRubro[] = [
   },
   {
     slug: "gimnasios",
+    captura: "/capturas/gimnasios.jpg",
     keyword: "software para gimnasio pequeño",
     eyebrow: "Para gimnasios y academias",
     h1: "Automatiza el cobro de membresías mensuales",
@@ -118,6 +127,7 @@ export const LANDINGS_RUBRO: LandingRubro[] = [
   },
   {
     slug: "constructoras",
+    captura: "/capturas/constructoras.jpg",
     keyword: "control de gastos por obra",
     eyebrow: "Para constructoras y contratistas",
     h1: "Controla los gastos de cada obra sin perder una factura",
