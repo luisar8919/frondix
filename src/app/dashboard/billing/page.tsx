@@ -277,9 +277,16 @@ export default function BillingPage() {
           <div className={`alerta ${mensaje.startsWith("Suscripción") || mensaje.startsWith("Listo") ? "alerta-ok" : "alerta-error"}`} role="status" style={{ marginTop: 14, marginBottom: 0 }}>
             <p style={{ margin: 0 }}>{mensaje}</p>
             {cancelacionFallida && (
-              <button type="button" className="btn btn-secundario" style={{ marginTop: 10 }} onClick={bajarAGratis} disabled={cancelando}>
-                {cancelando ? "Reintentando..." : "Reintentar"}
-              </button>
+              <>
+                <p className="suave pequeno" style={{ margin: "6px 0 0" }}>
+                  Ya le avisamos a nuestro equipo para que lo revise. Mientras tanto, puedes reintentar.
+                </p>
+                <div style={{ display: "flex", justifyContent: "center", marginTop: 10 }}>
+                  <button type="button" className="btn btn-secundario" onClick={bajarAGratis} disabled={cancelando}>
+                    {cancelando ? "Reintentando..." : "Reintentar"}
+                  </button>
+                </div>
+              </>
             )}
           </div>
         )}
