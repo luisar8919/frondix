@@ -8,10 +8,9 @@ import { crearClienteBrowser } from "@/lib/supabase/client";
 import { COOKIE_EMPRESA_ACTIVA } from "@/lib/sesion";
 import { esVendedor, rolRestringido } from "@/lib/permisos";
 
-const enlaces = [
-  { href: "/dashboard", texto: "Inicio" },
-  { href: "/dashboard/upload", texto: "Subir Excel" },
-];
+// "Subir Excel" salió de la barra -- vive en Inicio (botón + explicación),
+// que es donde de verdad hace falta entrar primero.
+const enlaces = [{ href: "/dashboard", texto: "Inicio" }];
 
 const resumenSubmenu = [
   { href: "/dashboard/reportes/resumen", texto: "General" },
@@ -232,8 +231,8 @@ export default function BarraPanel({
   // Inicio, pero el layout ya los filtró para mandar solo los que tienen al
   // menos un dato real (ver dashboard/layout.tsx).
   extras: { href: string; texto: string }[];
-  // Punto de Venta / Atención: ya vienen filtradas por el layout (aplican
-  // estructuralmente Y no están apagadas a mano en Configuración >
+  // Atención (vender + registrar en un toque): ya viene filtrada por el layout
+  // (aplica estructuralmente Y no está apagada a mano en Configuración >
   // Interfaces, ver lib/interfaces.ts) -- acá no se vuelve a decidir nada,
   // solo se muestra. Sin ninguna, el botón directamente no aparece.
   interfaces: { key: string; label: string; href: string }[];
@@ -269,7 +268,6 @@ export default function BarraPanel({
   const activoResumen = resumenSubmenu.some((s) => s.href === ruta);
   const activoSeguimiento = seguimientoSubmenu.some((s) => s.href === ruta);
   const activoReglas = reglasSubmenu.some((s) => s.href === ruta);
-  const activoInterfaces = interfacesSubmenu.some((s) => s.href === ruta);
 
   async function salir() {
     await crearClienteBrowser().auth.signOut();
@@ -286,14 +284,18 @@ export default function BarraPanel({
       <div className="contenedor barra-fila">
         <Logo href="/dashboard" />
         <nav className="nav-panel" aria-label="Panel">
-          {enlaces.filter((e) => !rolBloqueado || e.href !== "/dashboard/upload").map((e) => (
+          {enlaces.map((e) => (
             <Link key={e.href} href={e.href} className="nav-link" aria-current={activo(e.href) ? "page" : undefined}>
               {e.texto}
             </Link>
           ))}
-          {interfacesSubmenu.length > 0 && (
-            <BotonSubmenu texto="Interfaces" items={interfacesSubmenu} activo={activoInterfaces} />
-          )}
+          {/* Hoy solo puede haber 1 interfaz (Atención) -- un link directo en vez
+              de un desplegable de 1 sola opción, ver lib/interfaces.ts. */}
+          {interfacesSubmenu.map((i) => (
+            <Link key={i.href} href={i.href} className="nav-link" aria-current={activo(i.href) ? "page" : undefined}>
+              {i.texto}
+            </Link>
+          ))}
           {!rolBloqueado && hayAlgo && (
             <BotonSubmenu texto="Módulos" items={modulosSubmenu} activo={activoModulos} />
           )}
@@ -312,7 +314,7 @@ export default function BarraPanel({
           )}
         </nav>
         <MenuMovil
-          enlacesVisibles={enlaces.filter((e) => !rolBloqueado || e.href !== "/dashboard/upload")}
+          enlacesVisibles={enlaces}
           modulosSubmenu={modulosSubmenu}
           hayAlgo={hayAlgo}
           interfaces={interfacesSubmenu}

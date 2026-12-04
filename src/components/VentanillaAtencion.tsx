@@ -177,41 +177,110 @@ export default function VentanillaAtencion() {
             </div>
           </details>
 
-          <div className="tarjeta" style={{ flex: "2 1 420px" }}>
-            <h3 style={{ marginTop: 0 }}>Recientes</h3>
-            {registros.length === 0 && <p className="suave pequeno">Todavía no hay nada registrado.</p>}
-            {registros.map((r) => {
-              const nombre = String(r.data[cNombre?.key ?? ""] ?? "(sin nombre)");
-              const estadoActual = cEstado ? String(r.data[cEstado.key] ?? "") : "";
-              const wa = cTelefono ? normalizarTelefonoPE(r.data[cTelefono.key]) : null;
-              return (
-                <div key={r.id} style={{ borderBottom: "1px solid var(--linea)", padding: "10px 0" }}>
-                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                    <strong style={{ flex: 1 }}>{nombre}</strong>
-                    {estadoActual && <span className="insignia">{estadoActual}</span>}
-                    {wa && (
-                      <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className="btn btn-fantasma" style={{ padding: "4px 10px" }}>
-                        WhatsApp
-                      </a>
-                    )}
-                    {cEstado && (
-                      <button
-                        type="button"
-                        className="btn btn-secundario"
-                        style={{ padding: "4px 10px" }}
-                        onClick={() => setAbierto(abierto === r.id ? null : r.id)}
-                      >
-                        Cambiar estado
-                      </button>
-                    )}
-                  </div>
-                  {abierto === r.id && cEstado && (
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-                      {(cEstado.opcionesFijas ?? []).filter((v) => v !== estadoActual).map((v) => (
+          {cEstado ? (
+            <TableroEstado
+              columnas={cEstado.opcionesFijas ?? []}
+              registros={registros}
+              claveEstado={cEstado.key}
+              cNombre={cNombre}
+              cTelefono={cTelefono}
+              abierto={abierto}
+              setAbierto={setAbierto}
+              cambiando={cambiando}
+              cambiarEstado={cambiarEstado}
+            />
+          ) : (
+            <div className="tarjeta" style={{ flex: "2 1 420px" }}>
+              <h3 style={{ marginTop: 0 }}>Recientes</h3>
+              {registros.length === 0 && <p className="suave pequeno">Todavía no hay nada registrado.</p>}
+              {registros.map((r) => (
+                <p key={r.id} style={{ borderBottom: "1px solid var(--linea)", padding: "10px 0", margin: 0 }}>
+                  {String(r.data[cNombre?.key ?? ""] ?? "(sin nombre)")}
+                </p>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+// Tablero por Estado (una columna por cada valor fijo, como el Pipeline de
+// Clientes en Seguimiento, pero aplicado a los registros de ESTE módulo) --
+// reemplaza la lista plana de "Recientes": de un vistazo se ve cuánto hay en
+// cada paso, no solo el último que se tocó. Mover de columna reusa el mismo
+// botón "Cambiar estado" + lista de opciones que ya existía, no arrastre
+// (los botones ya alcanzan para esto, sin sumar una librería ni Pointer
+// Events nuevos -- ver Pipeline.tsx, que sí los necesita por ser 1 sola
+// lista continua en vez de columnas fijas pequeñas).
+function TableroEstado({
+  columnas,
+  registros,
+  claveEstado,
+  cNombre,
+  cTelefono,
+  abierto,
+  setAbierto,
+  cambiando,
+  cambiarEstado,
+}: {
+  columnas: string[];
+  registros: { id: string; data: Record<string, unknown> }[];
+  claveEstado: string;
+  cNombre?: Columna;
+  cTelefono?: Columna;
+  abierto: string | null;
+  setAbierto: (id: string | null) => void;
+  cambiando: string | null;
+  cambiarEstado: (registroId: string, valor: string) => void;
+}) {
+  // Un registro con un valor que ya no está en la lista de opciones (se borró
+  // esa opción después de usarla) no debe desaparecer del tablero -- se junta
+  // en una columna aparte al final, nunca se pierde de vista.
+  const valoresConocidos = new Set(columnas);
+  const sinColumna = registros.filter((r) => !valoresConocidos.has(String(r.data[claveEstado] ?? "")));
+  const grupos = [
+    ...columnas.map((valor) => ({ valor, lista: registros.filter((r) => String(r.data[claveEstado] ?? "") === valor) })),
+    ...(sinColumna.length > 0 ? [{ valor: "(Sin estado)", lista: sinColumna }] : []),
+  ];
+
+  return (
+    <div style={{ flex: "2 1 420px", display: "grid", gridTemplateColumns: `repeat(${grupos.length}, minmax(200px, 1fr))`, gap: 10, overflowX: "auto" }}>
+      {grupos.map((g) => (
+        <div key={g.valor} className="tarjeta" style={{ padding: 12 }}>
+          <h3 style={{ margin: "0 0 10px", fontSize: 15 }}>{g.valor} ({g.lista.length})</h3>
+          {g.lista.length === 0 && <p className="suave pequeno">Vacío.</p>}
+          {g.lista.map((r) => {
+            const nombre = String(r.data[cNombre?.key ?? ""] ?? "(sin nombre)");
+            const wa = cTelefono ? normalizarTelefonoPE(r.data[cTelefono.key]) : null;
+            return (
+              <div key={r.id} className="tarjeta" style={{ padding: 10, marginBottom: 8 }}>
+                <strong style={{ fontSize: 14 }}>{nombre}</strong>
+                {wa && (
+                  <p style={{ margin: "4px 0 0" }}>
+                    <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className="btn btn-fantasma" style={{ padding: "2px 8px", fontSize: 12 }}>
+                      WhatsApp
+                    </a>
+                  </p>
+                )}
+                <div style={{ marginTop: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secundario"
+                    style={{ padding: "2px 8px", fontSize: 12 }}
+                    onClick={() => setAbierto(abierto === r.id ? null : r.id)}
+                  >
+                    Mover a...
+                  </button>
+                  {abierto === r.id && (
+                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 6 }}>
+                      {columnas.filter((v) => v !== g.valor).map((v) => (
                         <button
                           key={v}
                           type="button"
                           className="btn btn-primario"
+                          style={{ padding: "2px 8px", fontSize: 12 }}
                           disabled={cambiando === r.id}
                           onClick={() => cambiarEstado(r.id, v)}
                         >
@@ -221,11 +290,11 @@ export default function VentanillaAtencion() {
                     </div>
                   )}
                 </div>
-              );
-            })}
-          </div>
+              </div>
+            );
+          })}
         </div>
-      )}
-    </>
+      ))}
+    </div>
   );
 }

@@ -121,7 +121,7 @@ export default function TeamPage() {
             <option value="miembro">Miembro: carga y ve datos</option>
             <option value="admin">Admin: además puede invitar gente</option>
             <option value="vendedor">Vendedor: solo registra ventas y ve stock, sin costos ni reportes</option>
-            <option value="mozo">Mozo: solo Punto de Venta, igual de restringido que Vendedor</option>
+            <option value="mozo">Mozo: solo Atención (vender/mesas), igual de restringido que Vendedor</option>
           </select>
         </div>
 

@@ -133,8 +133,13 @@ export default async function DashboardPage() {
           </p>
         </div>
         {!rolBloqueado && (
-          <div className="acciones">
+          <div className="acciones" style={{ textAlign: "right" }}>
             <Link href="/dashboard/upload" className="btn btn-primario">Subir Excel</Link>
+            {hayModulos && (
+              <p className="suave pequeno" style={{ margin: "6px 0 0" }}>
+                ¿Tienes más información suelta en un Excel? Puedes cargarla cuando quieras.
+              </p>
+            )}
           </div>
         )}
       </div>

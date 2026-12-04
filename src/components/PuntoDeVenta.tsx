@@ -591,25 +591,6 @@ export default function PuntoDeVenta() {
           <p className="suave">Tocá un producto para sumarlo, ajustá cantidad o precio si hace falta, y cobrá.</p>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <label className="pequeno" style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <input
-              type="checkbox"
-              checked={usarMesas}
-              onChange={(e) => {
-                setUsarMesas(e.target.checked);
-                setMesaActual(MESA_UNICA);
-              }}
-            />
-            Usar mesas
-          </label>
-          {usarMesas && (
-            <select value={prefijoMesa} onChange={(e) => setPrefijoMesa(e.target.value)} aria-label="Cómo llamar a cada sesión en paralelo">
-              <option value="Mesa">Mesa</option>
-              <option value="Silla">Silla</option>
-              <option value="Cabina">Cabina</option>
-              <option value="Cancha">Cancha</option>
-            </select>
-          )}
           {modulosVentas.length > 1 && (
             <select value={ventasDatasetId} onChange={(e) => setVentasDatasetId(e.target.value)}>
               <option value="" disabled>Elige un módulo de Ventas...</option>
@@ -631,6 +612,35 @@ export default function PuntoDeVenta() {
           )}
         </div>
       </div>
+
+      {/* Lo que casi no cambia en el día (si se usan mesas y cómo llamarlas)
+          vivía mezclado con lo operativo de arriba -- ahora es un plegable
+          aparte, cerrado por defecto, para que el encabezado no se sienta
+          saturado de controles que se tocan una vez y listo. */}
+      <details className="tarjeta plegable no-imprimir" style={{ marginBottom: 14 }}>
+        <summary>⚙️ Configurar mesas</summary>
+        <div className="plegable-cuerpo" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <label className="pequeno" style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <input
+              type="checkbox"
+              checked={usarMesas}
+              onChange={(e) => {
+                setUsarMesas(e.target.checked);
+                setMesaActual(MESA_UNICA);
+              }}
+            />
+            Usar mesas
+          </label>
+          {usarMesas && (
+            <select value={prefijoMesa} onChange={(e) => setPrefijoMesa(e.target.value)} aria-label="Cómo llamar a cada sesión en paralelo">
+              <option value="Mesa">Mesa</option>
+              <option value="Silla">Silla</option>
+              <option value="Cabina">Cabina</option>
+              <option value="Cancha">Cancha</option>
+            </select>
+          )}
+        </div>
+      </details>
 
       {usarMesas && (
         <div className="no-imprimir" style={{ marginBottom: 14 }}>

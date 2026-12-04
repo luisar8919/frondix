@@ -64,8 +64,9 @@ export default function InterfacesPage() {
         <div>
           <h1>Interfaces</h1>
           <p className="suave">
-            Qué atajos especiales (Punto de Venta, Atención) aparecen en la barra de navegación -- cada uno aparece
-            solo con el módulo que le corresponde, y acá podés ocultarlo del menú aunque aplique.
+            Qué atajos especiales (Atención: vender y registrar en un toque) aparecen en la barra de navegación --
+            cada uno aparece solo si tu negocio tiene el módulo que le corresponde, y acá podés ocultarlo del menú
+            aunque aplique.
           </p>
         </div>
       </div>
@@ -87,9 +88,7 @@ export default function InterfacesPage() {
               <div>
                 <strong>{i.label}</strong>
                 {!aplica && (
-                  <p className="suave pequeno" style={{ margin: "2px 0 0" }}>
-                    {i.key === "pos" ? "Necesitas un módulo de Ventas para esto." : "Necesitas un módulo con Estado (lista cerrada) y Cliente o Teléfono, por ejemplo Reservas."}
-                  </p>
+                  <p className="suave pequeno" style={{ margin: "2px 0 0" }}>{i.noAplicaTexto}</p>
                 )}
               </div>
               <label style={{ display: "flex", alignItems: "center", gap: 8, opacity: aplica ? 1 : 0.4 }}>

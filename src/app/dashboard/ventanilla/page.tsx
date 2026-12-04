@@ -1,5 +1,5 @@
-import VentanillaAtencion from "@/components/VentanillaAtencion";
+import AtencionPanel from "@/components/AtencionPanel";
 
 export default function VentanillaPage() {
-  return <VentanillaAtencion />;
+  return <AtencionPanel />;
 }
