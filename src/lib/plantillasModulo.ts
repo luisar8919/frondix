@@ -57,6 +57,15 @@ export function plantillaCompras(): Columna[] {
   ];
 }
 
+// Columna opcional de Ventas/Compras (rol "saldo_pendiente", ya reconocido por
+// tipoModulo/Cuentas por cobrar -- ver líneas más abajo) -- por defecto Ventas/
+// Compras no la traen (venta/compra al contado, el caso más común), se agrega
+// solo si el onboarding pregunta "¿vendes al fiado?"/"¿compras al crédito?" y
+// la respuesta es sí (ver dashboard/modulos/nuevo).
+export const COLUMNA_SALDO_PENDIENTE: Columna = { key: "saldo_pendiente", label: "Saldo pendiente", tipo: "numero", rol: "saldo_pendiente", sospechosa: false };
+export const PREGUNTA_FIADO_VENTAS = "¿Vendes al fiado (el cliente te paga después)?";
+export const PREGUNTA_FIADO_COMPRAS = "¿Compras al crédito (le pagas al proveedor después)?";
+
 // Mismas columnas que crea el detector de Excel para Stock (crearModuloStockSiPedido
 // en upload/auto/route.ts), acá para armarlo también sin Excel: nace vacío, sin
 // enlazar a ningún Producto todavía (se enlaza solo, igual que cualquier columna, desde

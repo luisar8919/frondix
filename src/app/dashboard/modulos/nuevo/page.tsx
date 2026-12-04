@@ -8,7 +8,7 @@ import { empresaDelUsuario } from "@/lib/sesion";
 import { tieneSuscripcionActiva } from "@/lib/suscripcion";
 import { tipoModulo } from "@/lib/roles";
 import { esStock } from "@/lib/stock";
-import { CATEGORIAS_MODULOS, PLANTILLAS_EXTRA, PREGUNTAS_POR_CATEGORIA, descripcionReglaSugerida, plantillaVentas, plantillaCompras, plantillaStock } from "@/lib/plantillasModulo";
+import { CATEGORIAS_MODULOS, PLANTILLAS_EXTRA, PREGUNTAS_POR_CATEGORIA, COLUMNA_SALDO_PENDIENTE, PREGUNTA_FIADO_VENTAS, PREGUNTA_FIADO_COMPRAS, descripcionReglaSugerida, plantillaVentas, plantillaCompras, plantillaStock } from "@/lib/plantillasModulo";
 import type { Columna } from "@/lib/excel-parser";
 import type { Regla } from "@/lib/reglas";
 
@@ -56,9 +56,10 @@ function NuevoModuloForm() {
   const [seleccionLote, setSeleccionLote] = useState<Record<string, boolean>>({});
   const [seleccionReglas, setSeleccionReglas] = useState<Record<string, boolean>>({});
   const [creandoLote, setCreandoLote] = useState(false);
-  // Paso previo al checklist, solo si la categoría tiene preguntas (ver
-  // PREGUNTAS_POR_CATEGORIA) -- producción y consignación no tienen, pasan
-  // directo al checklist igual que antes.
+  // Paso previo al checklist, solo si hay algo que preguntar: la categoría
+  // tiene preguntas propias (ver PREGUNTAS_POR_CATEGORIA) o se va a crear
+  // Ventas/Compras de cero (fiado/crédito, ver más abajo) -- si no hay ninguna
+  // de las dos, pasa directo al checklist igual que antes.
   const [preguntasRespondidas, setPreguntasRespondidas] = useState(false);
 
   useEffect(() => {
@@ -94,7 +95,10 @@ function NuevoModuloForm() {
         }
         setSeleccionLote(inicial);
         setSeleccionReglas(reglasIniciales);
-        setPreguntasRespondidas(!PREGUNTAS_POR_CATEGORIA[categoriaInicial]?.length);
+        // Fiado/crédito: no se marca por defecto (a diferencia del resto del
+        // lote) -- es un rasgo del negocio, no algo típico de la categoría.
+        const hayPreguntaFiado = !ex.ventas || !ex.compras;
+        setPreguntasRespondidas(!PREGUNTAS_POR_CATEGORIA[categoriaInicial]?.length && !hayPreguntaFiado);
       }
     })();
   }, [categoriaInicial]);
@@ -121,8 +125,8 @@ function NuevoModuloForm() {
     setCreandoLote(true);
     setError(null);
     const modulos: { nombre: string; columnas: Columna[]; plantilla: string | null; reglas?: Omit<Regla, "id">[] }[] = [];
-    if (seleccionLote.ventas) modulos.push({ nombre: "Ventas", columnas: plantillaVentas(), plantilla: null });
-    if (seleccionLote.compras) modulos.push({ nombre: "Compras", columnas: plantillaCompras(), plantilla: null });
+    if (seleccionLote.ventas) modulos.push({ nombre: "Ventas", columnas: seleccionLote.fiado_ventas ? [...plantillaVentas(), COLUMNA_SALDO_PENDIENTE] : plantillaVentas(), plantilla: null });
+    if (seleccionLote.compras) modulos.push({ nombre: "Compras", columnas: seleccionLote.fiado_compras ? [...plantillaCompras(), COLUMNA_SALDO_PENDIENTE] : plantillaCompras(), plantilla: null });
     if (seleccionLote.stock) modulos.push({ nombre: "Stock", columnas: plantillaStock(), plantilla: null });
     for (const p of curadasSeleccionadas) modulos.push({ nombre: p.nombre, columnas: p.columnas(), plantilla: p.clave, reglas: seleccionReglas[p.clave] ? p.reglasSugeridas?.() : undefined });
 
@@ -226,10 +230,26 @@ function NuevoModuloForm() {
         </div>
       )}
 
-      {categoria && !elegida && modoLote && !preguntasRespondidas && (
+      {categoria && !elegida && modoLote && !existentes && (
+        <p className="suave">Cargando...</p>
+      )}
+
+      {categoria && !elegida && modoLote && existentes && !preguntasRespondidas && (
         <div className="tarjeta" style={{ maxWidth: 560 }}>
           <h2 style={{ fontSize: 20, marginTop: 0 }}>Cuéntanos un poco más</h2>
           <p className="suave pequeno">Así te armamos el catálogo de módulos y automatizaciones ya filtrado. Puedes destildar lo que no aplique.</p>
+          {!existentes?.ventas && (
+            <label style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0" }}>
+              <input type="checkbox" checked={!!seleccionLote.fiado_ventas} onChange={(e) => setSeleccionLote((s) => ({ ...s, fiado_ventas: e.target.checked }))} style={{ marginTop: 3 }} />
+              <span>{PREGUNTA_FIADO_VENTAS}</span>
+            </label>
+          )}
+          {!existentes?.compras && (
+            <label style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0" }}>
+              <input type="checkbox" checked={!!seleccionLote.fiado_compras} onChange={(e) => setSeleccionLote((s) => ({ ...s, fiado_compras: e.target.checked }))} style={{ marginTop: 3 }} />
+              <span>{PREGUNTA_FIADO_COMPRAS}</span>
+            </label>
+          )}
           {(PREGUNTAS_POR_CATEGORIA[categoria.clave] ?? [])
             .filter((p) => !p.dependeDe || seleccionLote[p.dependeDe])
             .map((p) => (
@@ -244,7 +264,7 @@ function NuevoModuloForm() {
         </div>
       )}
 
-      {categoria && !elegida && modoLote && preguntasRespondidas && (
+      {categoria && !elegida && modoLote && existentes && preguntasRespondidas && (
         <div className="tarjeta" style={{ maxWidth: 560 }}>
           <h2 style={{ fontSize: 20, marginTop: 0 }}>Recomendados para tu negocio</h2>
           <p className="suave pequeno">
@@ -315,7 +335,7 @@ function NuevoModuloForm() {
                       ([clave, marcado]) => marcado && plantillasDeLaCategoria.some((p) => p.clave === clave)
                     ) && planActivo === false
                     ? "Activar prueba gratis y crear"
-                    : `Crear ${Object.values(seleccionLote).filter(Boolean).length} módulo(s)`}
+                    : `Crear ${Object.entries(seleccionLote).filter(([clave, marcado]) => marcado && clave !== "fiado_ventas" && clave !== "fiado_compras").length} módulo(s)`}
             </button>
           </div>
         </div>
