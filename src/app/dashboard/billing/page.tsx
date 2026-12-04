@@ -32,6 +32,7 @@ export default function BillingPage() {
   const [pruebaHasta, setPruebaHasta] = useState<string | null>(null);
   const [cancelando, setCancelando] = useState(false);
   const [confirmando, setConfirmando] = useState(false);
+  const [cancelacionFallida, setCancelacionFallida] = useState(false);
   const [activandoPrueba, setActivandoPrueba] = useState(false);
   const [ciclo, setCiclo] = useState<Ciclo>("mensual");
   const [scriptCulqiListo, setScriptCulqiListo] = useState(false);
@@ -100,7 +101,11 @@ export default function BillingPage() {
     const body = await res.json();
     setCancelando(false);
     setConfirmando(false);
-    if (!res.ok) return setMensaje(body.error ?? "No se pudo cambiar el plan");
+    if (!res.ok) {
+      setCancelacionFallida(true);
+      return setMensaje(body.error ?? "No se pudo cambiar el plan");
+    }
+    setCancelacionFallida(false);
     setMensaje("Listo, ya estás en el plan gratis. No se te vuelve a cobrar.");
     setPlanActivo(false);
   }
@@ -269,9 +274,14 @@ export default function BillingPage() {
         )}
 
         {mensaje && (
-          <p className={`alerta ${mensaje.startsWith("Suscripción") || mensaje.startsWith("Listo") ? "alerta-ok" : "alerta-error"}`} role="status" style={{ marginTop: 14, marginBottom: 0 }}>
-            {mensaje}
-          </p>
+          <div className={`alerta ${mensaje.startsWith("Suscripción") || mensaje.startsWith("Listo") ? "alerta-ok" : "alerta-error"}`} role="status" style={{ marginTop: 14, marginBottom: 0 }}>
+            <p style={{ margin: 0 }}>{mensaje}</p>
+            {cancelacionFallida && (
+              <button type="button" className="btn btn-secundario" style={{ marginTop: 10 }} onClick={bajarAGratis} disabled={cancelando}>
+                {cancelando ? "Reintentando..." : "Reintentar"}
+              </button>
+            )}
+          </div>
         )}
       </div>
     </>

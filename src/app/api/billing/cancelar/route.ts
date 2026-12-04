@@ -3,6 +3,19 @@ import { crearClienteServidor } from "@/lib/supabase/server";
 import { crearClienteAdmin } from "@/lib/supabase/admin";
 import { cancelarSuscripcion } from "@/lib/culqi";
 import { cancelarSuscripcionPaypal } from "@/lib/paypal";
+import { enviarCorreoAlCliente } from "@/lib/email";
+
+// Mismo buzón que ya usa agendar-reunion para avisos internos del negocio --
+// si la pasarela rechaza la cancelación, el usuario se entera en pantalla (ver
+// el catch de abajo), pero si no vuelve a intentarlo la suscripción se le
+// sigue cobrando sin que nadie en Frondix lo sepa. Esto avisa a quien
+// administra Frondix para que pueda cancelarla a mano en Culqi/PayPal.
+async function avisarFalloCancelacion(empresaId: string, email: string, error: string) {
+  const destinatarios = (process.env.LANDING_NOTIFICACION_EMAIL || "").split(",").map((d) => d.trim()).filter(Boolean);
+  if (destinatarios.length === 0) return;
+  const cuerpo = `<p>Un usuario (${email}) intentó pasarse al plan gratis en la empresa ${empresaId} y la pasarela de pago rechazó la cancelación:</p><p><strong>${error}</strong></p><p>Si no vuelve a intentarlo solo, revisa esa suscripción en Culqi/PayPal para cancelarla a mano.</p>`;
+  await Promise.all(destinatarios.map((d) => enviarCorreoAlCliente(d, "Frondix (fallo cancelando suscripción)", cuerpo)));
+}
 
 // Pasarse al plan gratis: cancela el cobro recurrente en Culqi (si lo hay, ej. no
 // para quien paga por Yape) y marca la suscripción como cancelada en la base.
@@ -47,7 +60,9 @@ export async function POST(req: NextRequest) {
     if (suscripcion.culqi_subscription_id) await cancelarSuscripcion(suscripcion.culqi_subscription_id);
     else if (suscripcion.paypal_subscription_id) await cancelarSuscripcionPaypal(suscripcion.paypal_subscription_id);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "No se pudo cancelar la suscripción" }, { status: 502 });
+    const mensajeError = e instanceof Error ? e.message : "No se pudo cancelar la suscripción";
+    await avisarFalloCancelacion(empresaId, user.email ?? "sin correo", mensajeError);
+    return NextResponse.json({ error: mensajeError }, { status: 502 });
   }
 
   const { error } = await admin
