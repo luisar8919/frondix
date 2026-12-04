@@ -8,7 +8,7 @@ import { empresaDelUsuario } from "@/lib/sesion";
 import { tieneSuscripcionActiva } from "@/lib/suscripcion";
 import { tipoModulo } from "@/lib/roles";
 import { esStock } from "@/lib/stock";
-import { CATEGORIAS_MODULOS, PLANTILLAS_EXTRA, plantillaVentas, plantillaCompras, plantillaStock } from "@/lib/plantillasModulo";
+import { CATEGORIAS_MODULOS, PLANTILLAS_EXTRA, PREGUNTAS_POR_CATEGORIA, descripcionReglaSugerida, plantillaVentas, plantillaCompras, plantillaStock } from "@/lib/plantillasModulo";
 import type { Columna } from "@/lib/excel-parser";
 import type { Regla } from "@/lib/reglas";
 
@@ -54,7 +54,12 @@ function NuevoModuloForm() {
   const [modoLote, setModoLote] = useState(!!categoriaInicial);
   const [existentes, setExistentes] = useState<{ ventas: boolean; compras: boolean; stock: boolean } | null>(null);
   const [seleccionLote, setSeleccionLote] = useState<Record<string, boolean>>({});
+  const [seleccionReglas, setSeleccionReglas] = useState<Record<string, boolean>>({});
   const [creandoLote, setCreandoLote] = useState(false);
+  // Paso previo al checklist, solo si la categoría tiene preguntas (ver
+  // PREGUNTAS_POR_CATEGORIA) -- producción y consignación no tienen, pasan
+  // directo al checklist igual que antes.
+  const [preguntasRespondidas, setPreguntasRespondidas] = useState(false);
 
   useEffect(() => {
     const supabase = crearClienteBrowser();
@@ -82,11 +87,31 @@ function NuevoModuloForm() {
           compras: !ex.compras,
           stock: !ex.stock && (cat ? CATEGORIAS_CON_STOCK.has(cat.clave) : false),
         };
-        for (const p of PLANTILLAS_EXTRA.filter((p) => p.categoria === categoriaInicial)) inicial[p.clave] = true;
+        const reglasIniciales: Record<string, boolean> = {};
+        for (const p of PLANTILLAS_EXTRA.filter((p) => p.categoria === categoriaInicial)) {
+          inicial[p.clave] = true;
+          if (p.reglasSugeridas) reglasIniciales[p.clave] = true;
+        }
         setSeleccionLote(inicial);
+        setSeleccionReglas(reglasIniciales);
+        setPreguntasRespondidas(!PREGUNTAS_POR_CATEGORIA[categoriaInicial]?.length);
       }
     })();
   }, [categoriaInicial]);
+
+  // Las preguntas que dependen de otra (ej. Hitos de proyecto de Obras) solo
+  // cuentan si la de la que dependen quedó marcada -- si no, se descartan acá
+  // aunque hayan arrancado en true, para no crear algo que nunca se mostró.
+  function continuarPreguntas() {
+    if (!categoria) return;
+    const preguntas = PREGUNTAS_POR_CATEGORIA[categoria.clave] ?? [];
+    setSeleccionLote((s) => {
+      const siguiente = { ...s };
+      for (const p of preguntas) if (p.dependeDe && !s[p.dependeDe]) siguiente[p.clave] = false;
+      return siguiente;
+    });
+    setPreguntasRespondidas(true);
+  }
 
   async function crearLote() {
     if (!empresaId || !categoria) return;
@@ -99,7 +124,7 @@ function NuevoModuloForm() {
     if (seleccionLote.ventas) modulos.push({ nombre: "Ventas", columnas: plantillaVentas(), plantilla: null });
     if (seleccionLote.compras) modulos.push({ nombre: "Compras", columnas: plantillaCompras(), plantilla: null });
     if (seleccionLote.stock) modulos.push({ nombre: "Stock", columnas: plantillaStock(), plantilla: null });
-    for (const p of curadasSeleccionadas) modulos.push({ nombre: p.nombre, columnas: p.columnas(), plantilla: p.clave, reglas: p.reglasSugeridas?.() });
+    for (const p of curadasSeleccionadas) modulos.push({ nombre: p.nombre, columnas: p.columnas(), plantilla: p.clave, reglas: seleccionReglas[p.clave] ? p.reglasSugeridas?.() : undefined });
 
     try {
       const res = await fetch("/api/datasets/crear", {
@@ -201,7 +226,25 @@ function NuevoModuloForm() {
         </div>
       )}
 
-      {categoria && !elegida && modoLote && (
+      {categoria && !elegida && modoLote && !preguntasRespondidas && (
+        <div className="tarjeta" style={{ maxWidth: 560 }}>
+          <h2 style={{ fontSize: 20, marginTop: 0 }}>Cuéntanos un poco más</h2>
+          <p className="suave pequeno">Así te armamos el catálogo de módulos y automatizaciones ya filtrado. Puedes destildar lo que no aplique.</p>
+          {(PREGUNTAS_POR_CATEGORIA[categoria.clave] ?? [])
+            .filter((p) => !p.dependeDe || seleccionLote[p.dependeDe])
+            .map((p) => (
+              <label key={p.clave} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0" }}>
+                <input type="checkbox" checked={!!seleccionLote[p.clave]} onChange={(e) => setSeleccionLote((s) => ({ ...s, [p.clave]: e.target.checked }))} style={{ marginTop: 3 }} />
+                <span>{p.pregunta}</span>
+              </label>
+            ))}
+          <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
+            <button type="button" className="btn btn-primario" onClick={continuarPreguntas}>Continuar</button>
+          </div>
+        </div>
+      )}
+
+      {categoria && !elegida && modoLote && preguntasRespondidas && (
         <div className="tarjeta" style={{ maxWidth: 560 }}>
           <h2 style={{ fontSize: 20, marginTop: 0 }}>Recomendados para tu negocio</h2>
           <p className="suave pequeno">
@@ -229,14 +272,25 @@ function NuevoModuloForm() {
               <span><strong>Stock</strong> <span className="suave pequeno">— gratis para siempre</span></span>
             </label>
           )}
-          {plantillasDeLaCategoria.map((p) => (
-            <label key={p.clave} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0" }}>
-              <input type="checkbox" checked={!!seleccionLote[p.clave]} onChange={(e) => setSeleccionLote((s) => ({ ...s, [p.clave]: e.target.checked }))} style={{ marginTop: 3 }} />
-              <span>
-                <strong>{planActivo === false ? "🔒 " : ""}{p.nombre}</strong> <span className="suave pequeno">— {p.descripcion}</span>
-              </span>
-            </label>
-          ))}
+          {plantillasDeLaCategoria.map((p) => {
+            const descripcionRegla = descripcionReglaSugerida(p);
+            return (
+              <div key={p.clave}>
+                <label style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0" }}>
+                  <input type="checkbox" checked={!!seleccionLote[p.clave]} onChange={(e) => setSeleccionLote((s) => ({ ...s, [p.clave]: e.target.checked }))} style={{ marginTop: 3 }} />
+                  <span>
+                    <strong>{planActivo === false ? "🔒 " : ""}{p.nombre}</strong> <span className="suave pequeno">— {p.descripcion}</span>
+                  </span>
+                </label>
+                {descripcionRegla && seleccionLote[p.clave] && (
+                  <label style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "4px 0 10px 30px" }}>
+                    <input type="checkbox" checked={!!seleccionReglas[p.clave]} onChange={(e) => setSeleccionReglas((s) => ({ ...s, [p.clave]: e.target.checked }))} style={{ marginTop: 3 }} />
+                    <span className="suave pequeno">⚡ Además, activar automáticamente: {descripcionRegla}</span>
+                  </label>
+                )}
+              </div>
+            );
+          })}
 
           {error && <p className="alerta alerta-error" role="alert" style={{ marginTop: 10 }}>{error}</p>}
 

@@ -29,16 +29,15 @@ export default function CompletarPage() {
 
 function CompletarForm() {
   const [cargando, setCargando] = useState(true);
-  const [paso, setPaso] = useState<"empresa" | "password" | "rubro" | null>(null);
+  const [paso, setPaso] = useState<"empresa" | "password" | "canal" | "rubro" | null>(null);
   const [nombreEmpresa, setNombreEmpresa] = useState("");
   const [telefono, setTelefono] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
-  // Paso "rubro": nace recién al crear la empresa (ver onSubmitEmpresa), antes
-  // no hay empresaId ni tiene sentido preguntar nada de esto.
+  // Paso "canal"/"rubro": nacen recién al crear la empresa (ver onSubmitEmpresa),
+  // antes no hay empresaId ni tiene sentido preguntar nada de esto.
   const [empresaId, setEmpresaId] = useState<string | null>(null);
-  const [rubro, setRubro] = useState<(typeof CATEGORIAS_MODULOS)[number] | null>(null);
   const router = useRouter();
   const tipo = useSearchParams().get("type");
   const pidePassword = tipo === "invite" || tipo === "recovery";
@@ -96,20 +95,21 @@ function CompletarForm() {
     setEnviando(false);
     if (!res.ok) return setError(body.error ?? "No se pudo crear la empresa");
     setEmpresaId(body.empresa.id);
-    setPaso("rubro");
+    setPaso("canal");
   }
 
   // Crea Ventas y Compras (mismo /api/datasets/crear de siempre, tipo fijo) y
-  // manda al selector de módulos ya filtrado por el rubro elegido -- no repite
-  // la pregunta del tipo de negocio, ver ?categoria en dashboard/modulos/nuevo.
-  async function empezarDeCero() {
+  // manda al selector de módulos ya filtrado por el rubro elegido -- de ahí en
+  // más, las preguntas y el catálogo de módulos/automatizaciones las hace
+  // dashboard/modulos/nuevo (ver ?categoria en ese archivo).
+  async function elegirRubro(c: (typeof CATEGORIAS_MODULOS)[number]) {
     if (!empresaId) return;
     setEnviando(true);
     await Promise.all([
       fetch("/api/datasets/crear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ empresaId, tipo: "ventas" }) }),
       fetch("/api/datasets/crear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ empresaId, tipo: "compras" }) }),
     ]);
-    window.location.href = rubro ? `/dashboard/modulos/nuevo?categoria=${rubro.clave}` : "/dashboard";
+    window.location.href = `/dashboard/modulos/nuevo?categoria=${c.clave}`;
   }
 
   async function onSubmitPassword(e: React.FormEvent) {
@@ -132,47 +132,44 @@ function CompletarForm() {
       </header>
       <main className="auth-centro">
         <div className="tarjeta tarjeta-elevada auth-tarjeta">
-          {paso === "rubro" ? (
+          {paso === "canal" ? (
             <>
-              {!rubro ? (
-                <>
-                  <h1>Ya casi</h1>
-                  <p className="suave">¿A qué rubro perteneces? Según eso te sugerimos las tablas que te podrían servir.</p>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
-                    {CATEGORIAS_MODULOS.map((c) => (
-                      <button
-                        key={c.clave}
-                        type="button"
-                        className="tarjeta tarjeta-tabla"
-                        style={{ textAlign: "left", cursor: "pointer", padding: 14 }}
-                        onClick={() => setRubro(c)}
-                      >
-                        <strong>{c.titulo}</strong>
-                        <p className="suave pequeno" style={{ margin: "2px 0 0" }}>{c.descripcion}</p>
-                      </button>
-                    ))}
-                  </div>
-                  <button type="button" className="btn btn-fantasma btn-bloque" style={{ marginTop: 14 }} onClick={() => (window.location.href = "/dashboard")}>
-                    Ninguna de estas, prefiero elegir después
+              <h1>Ya casi</h1>
+              <p className="suave">¿Tienes un Excel con la información que ya manejas, o empezamos las tablas desde cero?</p>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 14 }}>
+                <button type="button" className="btn btn-primario btn-grande btn-bloque" onClick={() => (window.location.href = "/dashboard/upload")}>
+                  Tengo un Excel
+                </button>
+                <button type="button" className="btn btn-secundario btn-grande btn-bloque" onClick={() => setPaso("rubro")}>
+                  Empezar desde cero
+                </button>
+              </div>
+            </>
+          ) : paso === "rubro" ? (
+            <>
+              <h1>Ya casi</h1>
+              <p className="suave">¿A qué rubro perteneces? Según eso te sugerimos las tablas que te podrían servir.</p>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+                {CATEGORIAS_MODULOS.map((c) => (
+                  <button
+                    key={c.clave}
+                    type="button"
+                    className="tarjeta tarjeta-tabla"
+                    style={{ textAlign: "left", cursor: "pointer", padding: 14 }}
+                    disabled={enviando}
+                    onClick={() => elegirRubro(c)}
+                  >
+                    <strong>{c.titulo}</strong>
+                    <p className="suave pequeno" style={{ margin: "2px 0 0" }}>{c.descripcion}</p>
                   </button>
-                </>
-              ) : (
-                <>
-                  <h1>Ya casi</h1>
-                  <p className="suave">¿Tienes un Excel con la información que ya manejas, o empezamos las tablas desde cero?</p>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 14 }}>
-                    <button type="button" className="btn btn-primario btn-grande btn-bloque" disabled={enviando} onClick={() => (window.location.href = "/dashboard/upload")}>
-                      Tengo un Excel
-                    </button>
-                    <button type="button" className="btn btn-secundario btn-grande btn-bloque" disabled={enviando} onClick={empezarDeCero}>
-                      {enviando ? "Creando tus módulos..." : "Empezar desde cero"}
-                    </button>
-                  </div>
-                  <button type="button" className="btn btn-fantasma btn-bloque" style={{ marginTop: 14 }} onClick={() => setRubro(null)} disabled={enviando}>
-                    ← Elegir otro rubro
-                  </button>
-                </>
-              )}
+                ))}
+              </div>
+              <button type="button" className="btn btn-fantasma btn-bloque" style={{ marginTop: 14 }} onClick={() => (window.location.href = "/dashboard")} disabled={enviando}>
+                {enviando ? "Creando tus módulos..." : "Ninguna de estas, prefiero elegir después"}
+              </button>
+              <button type="button" className="btn btn-fantasma btn-bloque" style={{ marginTop: 6 }} onClick={() => setPaso("canal")} disabled={enviando}>
+                ← Atrás
+              </button>
             </>
           ) : paso === "password" ? (
             <>

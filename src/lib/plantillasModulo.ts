@@ -19,6 +19,17 @@ function reglaExcluirCancelado(valorCancelado: string): Omit<Regla, "id">[] {
   return construida ? [{ ...construida, activa: true, origen: "automatica" }] : [];
 }
 
+// Texto humano de la automatización que viene pre-tildada con cada plantilla
+// (para mostrarla en el checklist de onboarding) -- reusa la misma frase de la
+// galería de automatizaciones (recetas.ts) en vez de inventar una nueva acá.
+export function descripcionReglaSugerida(p: { reglasSugeridas?: () => Omit<Regla, "id">[] }): string | null {
+  const reglas = p.reglasSugeridas?.();
+  if (!reglas || reglas.length === 0) return null;
+  const condicion = reglas[0].condicion;
+  const valor = condicion.tipo === "campo" ? String(condicion.valor) : "";
+  return plantillaPorClave("excluir_cancelados").descripcion(valor);
+}
+
 // Columnas iniciales para crear un módulo de Compras o Ventas sin subir Excel
 // -- el mismo significado (rol) que ya detecta sugerirRoles, así que el módulo
 // queda automáticamente enganchado a Reportes, a la pestaña Compras/Ventas
@@ -400,3 +411,40 @@ export const PLANTILLAS_EXTRA = [
   { clave: "menu", nombre: "Menú (restaurante)", descripcion: "Platos y bebidas que vendes, con precio -- enlázalo desde Producto en Ventas para que el Punto de Venta lo use como catálogo.", categoria: "servicios", columnas: plantillaMenu, reglasSugeridas: undefined },
   { clave: "servicios_insumos", nombre: "Servicios con insumos", descripcion: "Peluquerías, talleres, spas: un servicio que descuenta productos de tu Stock al realizarse. Enlázalo desde Producto en Ventas o en Órdenes de servicio.", categoria: "servicios", columnas: plantillaServiciosInsumos, reglasSugeridas: undefined },
 ] as const;
+
+// Preguntas sí/no del onboarding (ver dashboard/modulos/nuevo), una por cada
+// plantilla de la categoría elegida, en vez de hacer leer las 19 descripciones
+// de PLANTILLAS_EXTRA de una. Las categorías de una sola plantilla (producción,
+// consignación) no tienen entrada acá -- la categoría ya deja claro cuál es, no
+// hace falta volver a preguntarlo. `dependeDe` oculta la pregunta hasta que la
+// de esa clave esté marcada (Hitos de proyecto no tiene sentido sin Obras).
+export const PREGUNTAS_POR_CATEGORIA: Record<string, { clave: string; pregunta: string; dependeDe?: string }[]> = {
+  stock_local: [
+    { clave: "traslados", pregunta: "¿Trabajas con más de un local o almacén?" },
+    { clave: "mermas", pregunta: "¿Registras mermas (vencido, dañado, perdido) aparte de las ventas?" },
+  ],
+  servicios: [
+    { clave: "delivery", pregunta: "¿Haces delivery a domicilio?" },
+    { clave: "ordenes_servicio", pregunta: "¿Trabajas con órdenes de reparación o taller?" },
+    { clave: "alquiler_equipos", pregunta: "¿Alquilas equipos?" },
+    { clave: "reservas", pregunta: "¿Trabajas con reservas o citas?" },
+    { clave: "menu", pregunta: "¿Tienes un menú de platos o bebidas?" },
+    { clave: "servicios_insumos", pregunta: "¿Algún servicio descuenta productos de tu Stock al realizarlo (peluquería, taller)?" },
+  ],
+  finanzas: [
+    { clave: "gastos", pregunta: "¿Llevas gastos operativos aparte de tus compras?" },
+    { clave: "cuentas_por_pagar", pregunta: "¿Tienes deudas con proveedores por pagar?" },
+    { clave: "activos_fijos", pregunta: "¿Tienes maquinaria o equipos propios que no vendes?" },
+    { clave: "importaciones", pregunta: "¿Importas mercadería del extranjero?" },
+  ],
+  cobro_recurrente: [
+    { clave: "membresias", pregunta: "¿Cobras membresías mensuales?" },
+    { clave: "alquileres", pregunta: "¿Alquilas propiedades o locales?" },
+    { clave: "matriculas", pregunta: "¿Cobras matrícula o mensualidad por alumno?" },
+  ],
+  proyectos: [
+    { clave: "obras", pregunta: "¿Trabajas por obras o proyectos con presupuesto?" },
+    { clave: "hitos_proyecto", pregunta: "¿Quieres seguir hitos o tareas de cada obra?", dependeDe: "obras" },
+    { clave: "eventos", pregunta: "¿Cobras por evento (fiestas, catering)?" },
+  ],
+};
