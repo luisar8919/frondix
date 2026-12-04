@@ -40,10 +40,13 @@ export async function POST(req: NextRequest) {
 
   const prueba_hasta = new Date();
   prueba_hasta.setMonth(prueba_hasta.getMonth() + 1);
+  // upsert, no update: si por lo que sea esta empresa no tenía fila en
+  // suscripciones (hoy siempre se crea junto con la empresa, pero no vale la
+  // pena depender de eso), un UPDATE no actualiza nada, Supabase no lo marca
+  // como error, y el endpoint mentía "ok:true" sin haber guardado la prueba.
   const { error } = await admin
     .from("suscripciones")
-    .update({ estado: "activa", prueba_hasta: prueba_hasta.toISOString(), updated_at: new Date().toISOString() })
-    .eq("empresa_id", empresaId);
+    .upsert({ empresa_id: empresaId, estado: "activa", prueba_hasta: prueba_hasta.toISOString(), updated_at: new Date().toISOString() }, { onConflict: "empresa_id" });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   return NextResponse.json({ ok: true, prueba_hasta: prueba_hasta.toISOString() });
