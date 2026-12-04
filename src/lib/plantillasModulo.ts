@@ -82,8 +82,10 @@ export const PREGUNTA_FECHA_VENCIMIENTO_STOCK = "¿Tus productos tienen fecha de
 // Plantillas que, además de su checkbox de siempre, pueden marcarse "a
 // crédito" (agrega Saldo pendiente a ESE módulo puntual, no a Ventas/Compras)
 // -- un Set en vez de un campo nuevo en cada entrada de PLANTILLAS_EXTRA para
-// no tener que tocar las otras 16 líneas que no aplican.
-export const CLAVES_ADMITEN_CREDITO = new Set(["ordenes_servicio", "delivery", "membresias"]);
+// no tener que tocar las otras 16 líneas que no aplican. Alquileres/Matrículas
+// se sumaron después de revisar entrevistas reales de cobro_recurrente: la
+// morosidad/pago atrasado es tan común ahí como en Membresías.
+export const CLAVES_ADMITEN_CREDITO = new Set(["ordenes_servicio", "delivery", "membresias", "alquileres", "matriculas"]);
 
 // Mismas columnas que crea el detector de Excel para Stock (crearModuloStockSiPedido
 // en upload/auto/route.ts), acá para armarlo también sin Excel: nace vacío, sin
