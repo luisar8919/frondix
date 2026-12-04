@@ -12,6 +12,7 @@ import {
   CATEGORIAS_MODULOS, PLANTILLAS_EXTRA, PREGUNTAS_POR_CATEGORIA, CLAVES_ADMITEN_CREDITO,
   COLUMNA_SALDO_PENDIENTE, PREGUNTA_FIADO_VENTAS, PREGUNTA_FIADO_COMPRAS,
   COLUMNA_METODO_PAGO, PREGUNTA_METODO_PAGO, COLUMNA_FECHA_VENCIMIENTO_STOCK, PREGUNTA_FECHA_VENCIMIENTO_STOCK,
+  COLUMNAS_DELIVERY_VENTAS, PREGUNTA_DELIVERY_VENTAS, reglaExcluirCancelado,
   descripcionReglaSugerida, plantillaVentas, plantillaCompras, plantillaStock,
 } from "@/lib/plantillasModulo";
 import type { Columna } from "@/lib/excel-parser";
@@ -25,7 +26,7 @@ const CATEGORIAS_CON_STOCK = new Set(["stock_local", "produccion"]);
 // Claves de seleccionLote que son preguntas genéricas (agregan una columna a
 // Ventas/Stock), no un módulo propio -- se excluyen del conteo "Crear N
 // módulo(s)" del checklist.
-const CLAVES_LOTE_NO_SON_MODULO = new Set(["fiado_ventas", "fiado_compras", "metodo_pago", "fecha_vencimiento_stock"]);
+const CLAVES_LOTE_NO_SON_MODULO = new Set(["fiado_ventas", "fiado_compras", "metodo_pago", "fecha_vencimiento_stock", "delivery_ventas"]);
 
 // Catálogo de módulos listos para usar más allá de Ventas/Compras (ver
 // PLANTILLAS_EXTRA en lib/plantillasModulo.ts). Primero se elige el tipo de
@@ -125,6 +126,11 @@ function NuevoModuloForm() {
   // pregunta no tendría dónde mostrar la fila del checklist ni se crearía.
   const clavesPreguntadas = categoria ? (PREGUNTAS_POR_CATEGORIA[categoria.clave] ?? []).map((q) => q.clave) : [];
   const plantillasDeLaCategoria = categoria ? PLANTILLAS_EXTRA.filter((p) => p.categoria === categoria.clave || clavesPreguntadas.includes(p.clave)) : [];
+  // "Delivery" se excluye SOLO del checklist del onboarding (lote) -- ahí ya
+  // se ofrece como pregunta genérica que agrega columnas a Ventas (ver
+  // PREGUNTA_DELIVERY_VENTAS más abajo), para no duplicar la misma idea como
+  // módulo aparte. Eligiéndolo a mano (uno por uno) sigue intacto.
+  const plantillasLoteChecklist = plantillasDeLaCategoria.filter((p) => p.clave !== "delivery");
 
   // Las preguntas que dependen de otra (ej. Hitos de proyecto de Obras) solo
   // cuentan si la de la que dependen quedó marcada -- si no, se descartan acá
@@ -142,7 +148,7 @@ function NuevoModuloForm() {
 
   async function crearLote() {
     if (!empresaId || !categoria) return;
-    const curadasSeleccionadas = plantillasDeLaCategoria.filter((p) => seleccionLote[p.clave]);
+    const curadasSeleccionadas = plantillasLoteChecklist.filter((p) => seleccionLote[p.clave]);
     if (curadasSeleccionadas.length > 0 && planActivo === false) return activarPrueba();
 
     setCreandoLote(true);
@@ -153,8 +159,12 @@ function NuevoModuloForm() {
         ...plantillaVentas(),
         ...(seleccionLote.fiado_ventas ? [COLUMNA_SALDO_PENDIENTE] : []),
         ...(seleccionLote.metodo_pago ? [COLUMNA_METODO_PAGO] : []),
+        ...(seleccionLote.delivery_ventas ? COLUMNAS_DELIVERY_VENTAS : []),
       ];
-      modulos.push({ nombre: "Ventas", columnas: columnasVentas, plantilla: null });
+      // Mismo motivo que Delivery como módulo aparte: un pedido cancelado no
+      // debe sumar como ingreso real en Reportes (ver reglaExcluirCancelado).
+      const reglasVentas = seleccionLote.delivery_ventas ? reglaExcluirCancelado("Cancelado") : undefined;
+      modulos.push({ nombre: "Ventas", columnas: columnasVentas, plantilla: null, reglas: reglasVentas });
     }
     if (seleccionLote.compras) modulos.push({ nombre: "Compras", columnas: seleccionLote.fiado_compras ? [...plantillaCompras(), COLUMNA_SALDO_PENDIENTE] : plantillaCompras(), plantilla: null });
     if (seleccionLote.stock) {
@@ -296,6 +306,12 @@ function NuevoModuloForm() {
               <span>{PREGUNTA_FECHA_VENCIMIENTO_STOCK}</span>
             </label>
           )}
+          {!existentes?.ventas && (
+            <label style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0" }}>
+              <input type="checkbox" checked={!!seleccionLote.delivery_ventas} onChange={(e) => setSeleccionLote((s) => ({ ...s, delivery_ventas: e.target.checked }))} style={{ marginTop: 3 }} />
+              <span>{PREGUNTA_DELIVERY_VENTAS}</span>
+            </label>
+          )}
           {(PREGUNTAS_POR_CATEGORIA[categoria.clave] ?? [])
             .filter((p) => !p.dependeDe || seleccionLote[p.dependeDe])
             .map((p) => (
@@ -338,7 +354,7 @@ function NuevoModuloForm() {
               <span><strong>Stock</strong> <span className="suave pequeno">— gratis para siempre</span></span>
             </label>
           )}
-          {plantillasDeLaCategoria.map((p) => {
+          {plantillasLoteChecklist.map((p) => {
             const descripcionRegla = descripcionReglaSugerida(p);
             return (
               <div key={p.clave}>
@@ -384,7 +400,7 @@ function NuevoModuloForm() {
                 : activandoPrueba
                   ? "Activando prueba gratis..."
                   : Object.entries(seleccionLote).some(
-                      ([clave, marcado]) => marcado && plantillasDeLaCategoria.some((p) => p.clave === clave)
+                      ([clave, marcado]) => marcado && plantillasLoteChecklist.some((p) => p.clave === clave)
                     ) && planActivo === false
                     ? "Activar prueba gratis y crear"
                     : `Crear ${Object.entries(seleccionLote).filter(([clave, marcado]) => marcado && !CLAVES_LOTE_NO_SON_MODULO.has(clave)).length} módulo(s)`}

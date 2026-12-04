@@ -13,7 +13,7 @@ import { plantillaPorClave } from "./recetas.ts";
 // Delega en la receta "excluir_cancelados" (recetas.ts) -- esta función solo
 // arma el array mínimo de columnas que esa receta necesita (una "estado"),
 // para no tener que reescribir el objeto `{condicion, accion}` acá también.
-function reglaExcluirCancelado(valorCancelado: string): Omit<Regla, "id">[] {
+export function reglaExcluirCancelado(valorCancelado: string): Omit<Regla, "id">[] {
   const columnaEstado: Columna = { key: "estado", label: "Estado", tipo: "texto", rol: "estado", sospechosa: false };
   const construida = plantillaPorClave("excluir_cancelados").construir([columnaEstado], valorCancelado);
   return construida ? [{ ...construida, activa: true, origen: "automatica" }] : [];
@@ -79,13 +79,30 @@ export const PREGUNTA_METODO_PAGO = "¿Quieres anotar con qué método pagó el 
 export const COLUMNA_FECHA_VENCIMIENTO_STOCK: Columna = { key: "fecha_vencimiento", label: "Fecha de vencimiento", tipo: "fecha", rol: "fecha_vencimiento", sospechosa: false };
 export const PREGUNTA_FECHA_VENCIMIENTO_STOCK = "¿Tus productos tienen fecha de vencimiento o lote (para avisarte antes de que caduquen)?";
 
+// Columnas opcionales de Ventas para seguimiento de delivery -- en vez de
+// crear un módulo "Delivery" aparte (que no calcula margen, no tiene Costo),
+// se agregan a Ventas para que el mismo registro tenga ingreso Y costo. Son
+// las mismas 4 columnas de plantillaDelivery() salvo Fecha/Cliente/Pedido/
+// Monto, que Ventas ya trae. Con Estado + Cliente/Teléfono presentes, este
+// Ventas se vuelve pipeline solo en la Ventanilla de Atención (estructural,
+// ver esInterfazAtencion en roles.ts) -- no hace falta nada más para eso.
+export const COLUMNAS_DELIVERY_VENTAS: Columna[] = [
+  { key: "telefono", label: "Teléfono", tipo: "texto", rol: "telefono", sospechosa: false },
+  { key: "direccion", label: "Dirección de entrega", tipo: "texto", rol: "direccion", sospechosa: false },
+  { key: "repartidor", label: "Repartidor", tipo: "texto", rol: null, sospechosa: false },
+  { key: "estado", label: "Estado", tipo: "texto", rol: "estado", sospechosa: false, opcionesFijas: ["Pendiente", "En camino", "Entregado", "Cancelado"] },
+];
+export const PREGUNTA_DELIVERY_VENTAS = "¿Recibes pedidos por WhatsApp o haces reparto a domicilio?";
+
 // Plantillas que, además de su checkbox de siempre, pueden marcarse "a
 // crédito" (agrega Saldo pendiente a ESE módulo puntual, no a Ventas/Compras)
 // -- un Set en vez de un campo nuevo en cada entrada de PLANTILLAS_EXTRA para
 // no tener que tocar las otras 16 líneas que no aplican. Alquileres/Matrículas
 // se sumaron después de revisar entrevistas reales de cobro_recurrente: la
-// morosidad/pago atrasado es tan común ahí como en Membresías.
-export const CLAVES_ADMITEN_CREDITO = new Set(["ordenes_servicio", "delivery", "membresias", "alquileres", "matriculas"]);
+// morosidad/pago atrasado es tan común ahí como en Membresías. "delivery" ya
+// no está acá -- el fiado de delivery ahora es el mismo "¿vendes al fiado?"
+// de Ventas, porque Delivery se unificó dentro de Ventas (ver arriba).
+export const CLAVES_ADMITEN_CREDITO = new Set(["ordenes_servicio", "membresias", "alquileres", "matriculas"]);
 
 // Mismas columnas que crea el detector de Excel para Stock (crearModuloStockSiPedido
 // en upload/auto/route.ts), acá para armarlo también sin Excel: nace vacío, sin
@@ -452,12 +469,8 @@ export const PREGUNTAS_POR_CATEGORIA: Record<string, { clave: string; pregunta: 
   stock_local: [
     { clave: "traslados", pregunta: "¿Trabajas con más de un local o almacén?" },
     { clave: "mermas", pregunta: "¿Registras mermas (vencido, dañado, perdido) aparte de las ventas?" },
-    // "delivery" es de la categoría servicios (ver PLANTILLAS_EXTRA) -- se
-    // incluye acá a propósito, confirmado por entrevistas reales a bodegas.
-    { clave: "delivery", pregunta: "¿Recibes pedidos por WhatsApp o haces reparto a domicilio?" },
   ],
   servicios: [
-    { clave: "delivery", pregunta: "¿Haces delivery a domicilio?" },
     { clave: "ordenes_servicio", pregunta: "¿Trabajas con órdenes de reparación o taller?" },
     { clave: "alquiler_equipos", pregunta: "¿Alquilas equipos?" },
     { clave: "reservas", pregunta: "¿Trabajas con reservas o citas?" },
