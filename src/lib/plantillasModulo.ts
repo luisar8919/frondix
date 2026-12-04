@@ -66,6 +66,25 @@ export const COLUMNA_SALDO_PENDIENTE: Columna = { key: "saldo_pendiente", label:
 export const PREGUNTA_FIADO_VENTAS = "¿Vendes al fiado (el cliente te paga después)?";
 export const PREGUNTA_FIADO_COMPRAS = "¿Compras al crédito (le pagas al proveedor después)?";
 
+// Columna opcional de Ventas, sin rol especial (puramente informativa, no
+// engancha ningún reporte/cron) -- lista cerrada para que se pueda filtrar/
+// agrupar después igual que cualquier campo con opcionesFijas (ej. Estado).
+export const COLUMNA_METODO_PAGO: Columna = { key: "metodo_pago", label: "Método de pago", tipo: "texto", rol: null, sospechosa: false, opcionesFijas: ["Efectivo", "Yape/Plin", "Tarjeta"] };
+export const PREGUNTA_METODO_PAGO = "¿Quieres anotar con qué método pagó el cliente (efectivo, Yape/Plin, tarjeta)?";
+
+// Columna opcional de Stock -- rol "fecha_vencimiento" (no null): engancha
+// gratis con el cron de vencimientos (mismo rol que ya usan Cuentas por pagar/
+// Membresías/etc., ver roles.ts), así el aviso "antes de que caduque" funciona
+// sin tocar ese cron.
+export const COLUMNA_FECHA_VENCIMIENTO_STOCK: Columna = { key: "fecha_vencimiento", label: "Fecha de vencimiento", tipo: "fecha", rol: "fecha_vencimiento", sospechosa: false };
+export const PREGUNTA_FECHA_VENCIMIENTO_STOCK = "¿Tus productos tienen fecha de vencimiento o lote (para avisarte antes de que caduquen)?";
+
+// Plantillas que, además de su checkbox de siempre, pueden marcarse "a
+// crédito" (agrega Saldo pendiente a ESE módulo puntual, no a Ventas/Compras)
+// -- un Set en vez de un campo nuevo en cada entrada de PLANTILLAS_EXTRA para
+// no tener que tocar las otras 16 líneas que no aplican.
+export const CLAVES_ADMITEN_CREDITO = new Set(["ordenes_servicio", "delivery", "membresias"]);
+
 // Mismas columnas que crea el detector de Excel para Stock (crearModuloStockSiPedido
 // en upload/auto/route.ts), acá para armarlo también sin Excel: nace vacío, sin
 // enlazar a ningún Producto todavía (se enlaza solo, igual que cualquier columna, desde
@@ -431,6 +450,9 @@ export const PREGUNTAS_POR_CATEGORIA: Record<string, { clave: string; pregunta: 
   stock_local: [
     { clave: "traslados", pregunta: "¿Trabajas con más de un local o almacén?" },
     { clave: "mermas", pregunta: "¿Registras mermas (vencido, dañado, perdido) aparte de las ventas?" },
+    // "delivery" es de la categoría servicios (ver PLANTILLAS_EXTRA) -- se
+    // incluye acá a propósito, confirmado por entrevistas reales a bodegas.
+    { clave: "delivery", pregunta: "¿Recibes pedidos por WhatsApp o haces reparto a domicilio?" },
   ],
   servicios: [
     { clave: "delivery", pregunta: "¿Haces delivery a domicilio?" },
@@ -439,6 +461,11 @@ export const PREGUNTAS_POR_CATEGORIA: Record<string, { clave: string; pregunta: 
     { clave: "reservas", pregunta: "¿Trabajas con reservas o citas?" },
     { clave: "menu", pregunta: "¿Tienes un menú de platos o bebidas?" },
     { clave: "servicios_insumos", pregunta: "¿Algún servicio descuenta productos de tu Stock al realizarlo (peluquería, taller)?" },
+  ],
+  // "mermas" es de la categoría stock_local (ver PLANTILLAS_EXTRA) -- se
+  // incluye acá a propósito, confirmado por entrevistas reales a productores.
+  produccion: [
+    { clave: "mermas", pregunta: "¿Tienes merma, desperdicio o fallas de calidad que quieras registrar aparte?" },
   ],
   finanzas: [
     { clave: "gastos", pregunta: "¿Llevas gastos operativos aparte de tus compras?" },

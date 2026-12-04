@@ -8,7 +8,12 @@ import { empresaDelUsuario } from "@/lib/sesion";
 import { tieneSuscripcionActiva } from "@/lib/suscripcion";
 import { tipoModulo } from "@/lib/roles";
 import { esStock } from "@/lib/stock";
-import { CATEGORIAS_MODULOS, PLANTILLAS_EXTRA, PREGUNTAS_POR_CATEGORIA, COLUMNA_SALDO_PENDIENTE, PREGUNTA_FIADO_VENTAS, PREGUNTA_FIADO_COMPRAS, descripcionReglaSugerida, plantillaVentas, plantillaCompras, plantillaStock } from "@/lib/plantillasModulo";
+import {
+  CATEGORIAS_MODULOS, PLANTILLAS_EXTRA, PREGUNTAS_POR_CATEGORIA, CLAVES_ADMITEN_CREDITO,
+  COLUMNA_SALDO_PENDIENTE, PREGUNTA_FIADO_VENTAS, PREGUNTA_FIADO_COMPRAS,
+  COLUMNA_METODO_PAGO, PREGUNTA_METODO_PAGO, COLUMNA_FECHA_VENCIMIENTO_STOCK, PREGUNTA_FECHA_VENCIMIENTO_STOCK,
+  descripcionReglaSugerida, plantillaVentas, plantillaCompras, plantillaStock,
+} from "@/lib/plantillasModulo";
 import type { Columna } from "@/lib/excel-parser";
 import type { Regla } from "@/lib/reglas";
 
@@ -16,6 +21,11 @@ import type { Regla } from "@/lib/reglas";
 // (servicios, finanzas, consignación, cobro recurrente, proyectos) no vende
 // unidades físicas que llevar en inventario.
 const CATEGORIAS_CON_STOCK = new Set(["stock_local", "produccion"]);
+
+// Claves de seleccionLote que son preguntas genéricas (agregan una columna a
+// Ventas/Stock), no un módulo propio -- se excluyen del conteo "Crear N
+// módulo(s)" del checklist.
+const CLAVES_LOTE_NO_SON_MODULO = new Set(["fiado_ventas", "fiado_compras", "metodo_pago", "fecha_vencimiento_stock"]);
 
 // Catálogo de módulos listos para usar más allá de Ventas/Compras (ver
 // PLANTILLAS_EXTRA en lib/plantillasModulo.ts). Primero se elige el tipo de
@@ -55,6 +65,10 @@ function NuevoModuloForm() {
   const [existentes, setExistentes] = useState<{ ventas: boolean; compras: boolean; stock: boolean } | null>(null);
   const [seleccionLote, setSeleccionLote] = useState<Record<string, boolean>>({});
   const [seleccionReglas, setSeleccionReglas] = useState<Record<string, boolean>>({});
+  // Igual que seleccionReglas pero para "esto se cobra a crédito" por módulo
+  // (ver CLAVES_ADMITEN_CREDITO) -- agrega Saldo pendiente a ESE módulo, no al
+  // fiado genérico de Ventas/Compras de abajo.
+  const [seleccionCredito, setSeleccionCredito] = useState<Record<string, boolean>>({});
   const [creandoLote, setCreandoLote] = useState(false);
   // Paso previo al checklist, solo si hay algo que preguntar: la categoría
   // tiene preguntas propias (ver PREGUNTAS_POR_CATEGORIA) o se va a crear
@@ -95,13 +109,22 @@ function NuevoModuloForm() {
         }
         setSeleccionLote(inicial);
         setSeleccionReglas(reglasIniciales);
-        // Fiado/crédito: no se marca por defecto (a diferencia del resto del
-        // lote) -- es un rasgo del negocio, no algo típico de la categoría.
-        const hayPreguntaFiado = !ex.ventas || !ex.compras;
-        setPreguntasRespondidas(!PREGUNTAS_POR_CATEGORIA[categoriaInicial]?.length && !hayPreguntaFiado);
+        // Preguntas genéricas (no por categoría): fiado/crédito y método de pago
+        // si se va a crear Ventas/Compras, fecha de vencimiento si se va a crear
+        // Stock. Ninguna se marca por defecto -- son rasgos del negocio, no algo
+        // típico de la categoría (a diferencia del resto del lote).
+        const hayPreguntasGenericas = !ex.ventas || !ex.compras || (!ex.stock && (cat ? CATEGORIAS_CON_STOCK.has(cat.clave) : false));
+        setPreguntasRespondidas(!PREGUNTAS_POR_CATEGORIA[categoriaInicial]?.length && !hayPreguntasGenericas);
       }
     })();
   }, [categoriaInicial]);
+
+  // Incluye también las plantillas de OTRA categoría que esta categoría
+  // pregunta explícitamente (ej. Delivery para stock_local, Mermas para
+  // producción, ver PREGUNTAS_POR_CATEGORIA) -- sin esto, marcar "sí" en esa
+  // pregunta no tendría dónde mostrar la fila del checklist ni se crearía.
+  const clavesPreguntadas = categoria ? (PREGUNTAS_POR_CATEGORIA[categoria.clave] ?? []).map((q) => q.clave) : [];
+  const plantillasDeLaCategoria = categoria ? PLANTILLAS_EXTRA.filter((p) => p.categoria === categoria.clave || clavesPreguntadas.includes(p.clave)) : [];
 
   // Las preguntas que dependen de otra (ej. Hitos de proyecto de Obras) solo
   // cuentan si la de la que dependen quedó marcada -- si no, se descartan acá
@@ -119,16 +142,29 @@ function NuevoModuloForm() {
 
   async function crearLote() {
     if (!empresaId || !categoria) return;
-    const curadasSeleccionadas = PLANTILLAS_EXTRA.filter((p) => p.categoria === categoria.clave && seleccionLote[p.clave]);
+    const curadasSeleccionadas = plantillasDeLaCategoria.filter((p) => seleccionLote[p.clave]);
     if (curadasSeleccionadas.length > 0 && planActivo === false) return activarPrueba();
 
     setCreandoLote(true);
     setError(null);
     const modulos: { nombre: string; columnas: Columna[]; plantilla: string | null; reglas?: Omit<Regla, "id">[] }[] = [];
-    if (seleccionLote.ventas) modulos.push({ nombre: "Ventas", columnas: seleccionLote.fiado_ventas ? [...plantillaVentas(), COLUMNA_SALDO_PENDIENTE] : plantillaVentas(), plantilla: null });
+    if (seleccionLote.ventas) {
+      const columnasVentas = [
+        ...plantillaVentas(),
+        ...(seleccionLote.fiado_ventas ? [COLUMNA_SALDO_PENDIENTE] : []),
+        ...(seleccionLote.metodo_pago ? [COLUMNA_METODO_PAGO] : []),
+      ];
+      modulos.push({ nombre: "Ventas", columnas: columnasVentas, plantilla: null });
+    }
     if (seleccionLote.compras) modulos.push({ nombre: "Compras", columnas: seleccionLote.fiado_compras ? [...plantillaCompras(), COLUMNA_SALDO_PENDIENTE] : plantillaCompras(), plantilla: null });
-    if (seleccionLote.stock) modulos.push({ nombre: "Stock", columnas: plantillaStock(), plantilla: null });
-    for (const p of curadasSeleccionadas) modulos.push({ nombre: p.nombre, columnas: p.columnas(), plantilla: p.clave, reglas: seleccionReglas[p.clave] ? p.reglasSugeridas?.() : undefined });
+    if (seleccionLote.stock) {
+      const columnasStock = [...plantillaStock(), ...(seleccionLote.fecha_vencimiento_stock ? [COLUMNA_FECHA_VENCIMIENTO_STOCK] : [])];
+      modulos.push({ nombre: "Stock", columnas: columnasStock, plantilla: null });
+    }
+    for (const p of curadasSeleccionadas) {
+      const columnas = seleccionCredito[p.clave] ? [...p.columnas(), COLUMNA_SALDO_PENDIENTE] : p.columnas();
+      modulos.push({ nombre: p.nombre, columnas, plantilla: p.clave, reglas: seleccionReglas[p.clave] ? p.reglasSugeridas?.() : undefined });
+    }
 
     try {
       const res = await fetch("/api/datasets/crear", {
@@ -198,8 +234,6 @@ function NuevoModuloForm() {
     }
   }
 
-  const plantillasDeLaCategoria = categoria ? PLANTILLAS_EXTRA.filter((p) => p.categoria === categoria.clave) : [];
-
   return (
     <>
       <div className="panel-cabecera">
@@ -244,10 +278,22 @@ function NuevoModuloForm() {
               <span>{PREGUNTA_FIADO_VENTAS}</span>
             </label>
           )}
+          {!existentes?.ventas && (
+            <label style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0" }}>
+              <input type="checkbox" checked={!!seleccionLote.metodo_pago} onChange={(e) => setSeleccionLote((s) => ({ ...s, metodo_pago: e.target.checked }))} style={{ marginTop: 3 }} />
+              <span>{PREGUNTA_METODO_PAGO}</span>
+            </label>
+          )}
           {!existentes?.compras && (
             <label style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0" }}>
               <input type="checkbox" checked={!!seleccionLote.fiado_compras} onChange={(e) => setSeleccionLote((s) => ({ ...s, fiado_compras: e.target.checked }))} style={{ marginTop: 3 }} />
               <span>{PREGUNTA_FIADO_COMPRAS}</span>
+            </label>
+          )}
+          {!existentes?.stock && CATEGORIAS_CON_STOCK.has(categoria.clave) && (
+            <label style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0" }}>
+              <input type="checkbox" checked={!!seleccionLote.fecha_vencimiento_stock} onChange={(e) => setSeleccionLote((s) => ({ ...s, fecha_vencimiento_stock: e.target.checked }))} style={{ marginTop: 3 }} />
+              <span>{PREGUNTA_FECHA_VENCIMIENTO_STOCK}</span>
             </label>
           )}
           {(PREGUNTAS_POR_CATEGORIA[categoria.clave] ?? [])
@@ -308,6 +354,12 @@ function NuevoModuloForm() {
                     <span className="suave pequeno">⚡ Además, activar automáticamente: {descripcionRegla}</span>
                   </label>
                 )}
+                {CLAVES_ADMITEN_CREDITO.has(p.clave) && seleccionLote[p.clave] && (
+                  <label style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "4px 0 10px 30px" }}>
+                    <input type="checkbox" checked={!!seleccionCredito[p.clave]} onChange={(e) => setSeleccionCredito((s) => ({ ...s, [p.clave]: e.target.checked }))} style={{ marginTop: 3 }} />
+                    <span className="suave pequeno">💳 Esto también se puede cobrar a crédito (agrega &quot;Saldo pendiente&quot;)</span>
+                  </label>
+                )}
               </div>
             );
           })}
@@ -335,7 +387,7 @@ function NuevoModuloForm() {
                       ([clave, marcado]) => marcado && plantillasDeLaCategoria.some((p) => p.clave === clave)
                     ) && planActivo === false
                     ? "Activar prueba gratis y crear"
-                    : `Crear ${Object.entries(seleccionLote).filter(([clave, marcado]) => marcado && clave !== "fiado_ventas" && clave !== "fiado_compras").length} módulo(s)`}
+                    : `Crear ${Object.entries(seleccionLote).filter(([clave, marcado]) => marcado && !CLAVES_LOTE_NO_SON_MODULO.has(clave)).length} módulo(s)`}
             </button>
           </div>
         </div>
