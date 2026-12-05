@@ -43,6 +43,55 @@ interface EdicionGrupo {
   // de crear (en vez de tener que renombrar después desde "Editar módulo").
   nombreVentas: string;
   nombreCompras: string;
+  // "nuevo" (crear un módulo) o el id de un módulo YA EXISTENTE donde cargar
+  // los datos en vez de crear uno nuevo y separado. destinoNormal se usa
+  // cuando NI dividir NI separar están marcados; destinoVentas/destinoCompras
+  // cuando sí (cada mitad por separado); destinoStock para el Stock opcional.
+  destinoNormal: string;
+  destinoVentas: string;
+  destinoCompras: string;
+  destinoStock: string;
+}
+
+interface ModuloExistente {
+  id: string;
+  nombre: string;
+}
+
+// Con una sola coincidencia estructural, se preselecciona "cargar ahí" de una
+// -- con 2+ (ej. dos módulos de Ventas distintos), no se puede adivinar cuál,
+// así que se deja en "nuevo" y el usuario elige a mano con el selector.
+function destinoPorDefecto(lista: ModuloExistente[]): string {
+  return lista.length === 1 ? lista[0].id : "nuevo";
+}
+
+// Selector "Crear un módulo nuevo" vs "Cargar en <módulo ya existente>" --
+// no se dibuja nada si no hay ningún módulo existente con quien acoplar.
+function SelectorDestino({
+  etiqueta,
+  lista,
+  valor,
+  onChange,
+}: {
+  etiqueta: string;
+  lista: ModuloExistente[];
+  valor: string;
+  onChange: (v: string) => void;
+}) {
+  if (lista.length === 0) return null;
+  return (
+    <div className="campo" style={{ margin: "10px 0 0", maxWidth: 380 }}>
+      <label className="pequeno">{etiqueta}</label>
+      <select value={valor} onChange={(e) => onChange(e.target.value)}>
+        <option value="nuevo">Crear un módulo nuevo</option>
+        {lista.map((m) => (
+          <option key={m.id} value={m.id}>
+            Cargar en &quot;{m.nombre}&quot;
+          </option>
+        ))}
+      </select>
+    </div>
+  );
 }
 
 interface ModuloCreado {
@@ -59,12 +108,18 @@ interface ModuloCreado {
 const pareceReporte = (hojas: string[]) => hojas.find((h) => /reporte|resumen|dashboard|kpi|caja|flujo/i.test(h));
 const pareceStock = (hojas: string[]) => hojas.find((h) => /stock|inventario/i.test(h));
 
-const aEdicion = (g: GrupoDetectado): EdicionGrupo => {
+const aEdicion = (
+  g: GrupoDetectado,
+  existentes: { ventas: ModuloExistente[]; compras: ModuloExistente[]; stock: ModuloExistente[] }
+): EdicionGrupo => {
   const roles = g.columnas.map((c) => c.rol);
   const tieneTipo = roles.includes("tipo_movimiento");
   const tieneContraparte = roles.includes("cliente") || roles.includes("proveedor");
   const tieneMontoYCosto = roles.includes("monto") && roles.includes("costo");
   const tipo = tipoModulo(roles, g.nombreSugerido);
+  const dividir = tieneTipo;
+  const separar = !tieneTipo && !tieneContraparte && tieneMontoYCosto;
+  const crearStock = roles.includes("producto") && (tipo === "ventas" || tipo === "compras");
   return {
     // Un reporte ya armado no hace falta cargarlo (Frondix arma ese mismo resumen
     // solo, en Reportes): se deja desmarcado por defecto, el usuario lo puede marcar igual.
@@ -77,16 +132,26 @@ const aEdicion = (g: GrupoDetectado): EdicionGrupo => {
     // una membresía o un servicio, no algo que se compra/vende con cantidad).
     // Ahora solo por defecto si la tabla ya es de Ventas o Compras, que es donde
     // enlazar un Stock de verdad tiene sentido.
-    crearStock: roles.includes("producto") && (tipo === "ventas" || tipo === "compras"),
-    dividir: tieneTipo,
+    crearStock,
+    dividir,
     // Separar en Ventas/Compras es para una tabla AMBIGUA de verdad (Monto y Costo
     // juntos, sin Cliente ni Proveedor que digan de qué lado está). Si la tabla ya
     // trae Cliente o Proveedor, ya se sabe que es una sola cosa (una Venta o una
     // Compra con su costo adentro, como las plantillas de Ventas/Compras de
     // Frondix) -- separarla solo duplica el módulo en dos mitades inútiles.
-    separar: !tieneTipo && !tieneContraparte && tieneMontoYCosto,
+    separar,
     nombreVentas: `${g.nombreSugerido} - Ventas`,
     nombreCompras: `${g.nombreSugerido} - Compras`,
+    // Por defecto, si ya existe (exactamente) un módulo del tipo que esto va a
+    // producir, se acopla ahí en vez de crear uno nuevo y separado -- pedido
+    // explícito: "que se acoplara a los ya existentes... si no existieran, los
+    // crearía con la estructura propuesta".
+    destinoNormal: !dividir && !separar
+      ? tipo === "ventas" ? destinoPorDefecto(existentes.ventas) : tipo === "compras" ? destinoPorDefecto(existentes.compras) : "nuevo"
+      : "nuevo",
+    destinoVentas: dividir || separar ? destinoPorDefecto(existentes.ventas) : "nuevo",
+    destinoCompras: dividir || separar ? destinoPorDefecto(existentes.compras) : "nuevo",
+    destinoStock: crearStock ? destinoPorDefecto(existentes.stock) : "nuevo",
   };
 };
 
@@ -107,7 +172,7 @@ export default function UploadPage() {
   // por crear choca con algo que ya tienes (dos fuentes de módulos distintas: el
   // selector por rubro del onboarding y esta carga de Excel no se coordinan solas,
   // ver dashboard/modulos/nuevo/page.tsx).
-  const [modulosExistentes, setModulosExistentes] = useState<{ ventas: string[]; compras: string[]; stock: string[] }>({
+  const [modulosExistentes, setModulosExistentes] = useState<{ ventas: ModuloExistente[]; compras: ModuloExistente[]; stock: ModuloExistente[] }>({
     ventas: [],
     compras: [],
     stock: [],
@@ -121,14 +186,14 @@ export default function UploadPage() {
       setEmpresaId(r.empresaId);
       setPlanActivo(await tieneSuscripcionActiva(supabase, r.empresaId));
 
-      const { data: datasetsCrudos } = await supabase.from("datasets").select("nombre, columnas").eq("empresa_id", r.empresaId);
-      const ventas: string[] = [], compras: string[] = [], stock: string[] = [];
+      const { data: datasetsCrudos } = await supabase.from("datasets").select("id, nombre, columnas").eq("empresa_id", r.empresaId);
+      const ventas: ModuloExistente[] = [], compras: ModuloExistente[] = [], stock: ModuloExistente[] = [];
       for (const d of datasetsCrudos ?? []) {
         const cols = d.columnas as Columna[];
         const tipo = tipoModulo(cols.map((c) => c.rol), d.nombre);
-        if (tipo === "ventas") ventas.push(d.nombre);
-        else if (tipo === "compras") compras.push(d.nombre);
-        if (esStock(cols)) stock.push(d.nombre);
+        if (tipo === "ventas") ventas.push({ id: d.id, nombre: d.nombre });
+        else if (tipo === "compras") compras.push({ id: d.id, nombre: d.nombre });
+        if (esStock(cols)) stock.push({ id: d.id, nombre: d.nombre });
       }
       setModulosExistentes({ ventas, compras, stock });
     })();
@@ -151,7 +216,7 @@ export default function UploadPage() {
 
       setGrupos(body.grupos);
       setHojasOmitidas(body.hojasOmitidas ?? []);
-      setEdiciones((body.grupos as GrupoDetectado[]).map(aEdicion));
+      setEdiciones((body.grupos as GrupoDetectado[]).map((g) => aEdicion(g, modulosExistentes)));
     } catch {
       setError("No se pudo leer el archivo. Revisa tu conexión e intenta de nuevo.");
     }
@@ -218,6 +283,10 @@ export default function UploadPage() {
             separar: e.separar,
             nombreVentas: e.nombreVentas,
             nombreCompras: e.nombreCompras,
+            destinoNormal: e.destinoNormal,
+            destinoVentas: e.destinoVentas,
+            destinoCompras: e.destinoCompras,
+            destinoStock: e.destinoStock,
           }))
         )
       );
@@ -264,11 +333,15 @@ export default function UploadPage() {
     if (e.dividir) return suma + (roles.has("cliente") ? 1 : 0) + (roles.has("proveedor") ? 1 : 0);
     return suma + (roles.has("cliente") || roles.has("proveedor") ? 1 : 0);
   }, 0);
+  // Un grupo acoplado a un módulo ya existente no suma a este conteo (no crea
+  // un dataset nuevo ahí) -- mismo criterio que el pre-chequeo del servidor.
+  const esNuevo = (destino: string) => destino === "nuevo";
   const cantidadModulosAcrear =
-    incluidos.length +
-    incluidos.filter((e) => e.crearStock).length +
-    incluidos.filter((e) => e.dividir).length +
-    incluidos.filter((e) => e.separar).length +
+    incluidos.reduce((suma, e) => {
+      if (e.dividir || e.separar) return suma + (esNuevo(e.destinoVentas) ? 1 : 0) + (esNuevo(e.destinoCompras) ? 1 : 0);
+      return suma + (esNuevo(e.destinoNormal) ? 1 : 0);
+    }, 0) +
+    incluidos.filter((e) => e.crearStock && esNuevo(e.destinoStock)).length +
     maestrosPorGrupo +
     (hayCategoria ? 1 : 0);
   const g = grupos?.[pestanaActiva];
@@ -356,23 +429,17 @@ export default function UploadPage() {
               <span className="suave pequeno">{g.filasCount} filas, de: {g.hojas.join(", ")}</span>
             </div>
 
-            {ed.incluir && (() => {
+            {ed.incluir && !ed.dividir && !ed.separar && (() => {
               const tipoEd = tipoModulo(ed.columnas.map((c) => c.rol || null), ed.nombre);
-              const produceVentas = ed.dividir || ed.separar || tipoEd === "ventas";
-              const produceCompras = ed.dividir || ed.separar || tipoEd === "compras";
-              const choques: { tipo: string; nombres: string[] }[] = [
-                produceVentas && modulosExistentes.ventas.length > 0 ? { tipo: "Ventas", nombres: modulosExistentes.ventas } : null,
-                produceCompras && modulosExistentes.compras.length > 0 ? { tipo: "Compras", nombres: modulosExistentes.compras } : null,
-                ed.crearStock && modulosExistentes.stock.length > 0 ? { tipo: "Stock", nombres: modulosExistentes.stock } : null,
-              ].filter((x): x is { tipo: string; nombres: string[] } => !!x);
-              if (choques.length === 0) return null;
+              const lista = tipoEd === "ventas" ? modulosExistentes.ventas : tipoEd === "compras" ? modulosExistentes.compras : [];
+              if (lista.length === 0) return null;
               return (
-                <p className="alerta alerta-aviso" style={{ marginTop: 14 }}>
-                  Ya tienes {choques.map((c) => `un módulo de ${c.tipo} (${c.nombres.join(", ")})`).join(" y ")}. Esto va a crear{" "}
-                  {choques.length > 1 ? "módulos NUEVOS y separados" : "un módulo NUEVO y separado"} -- tus datos no se van a mezclar
-                  automáticamente. Si prefieres juntarlo, renombra este módulo para distinguirlo (ej. "{ed.nombre} 2026"), o descarta
-                  este y carga los datos a mano dentro del módulo existente.
-                </p>
+                <SelectorDestino
+                  etiqueta={`Ya tienes un módulo de ${tipoEd === "ventas" ? "Ventas" : "Compras"} -- ¿cargar los datos ahí, o crear uno nuevo y separado?`}
+                  lista={lista}
+                  valor={ed.destinoNormal}
+                  onChange={(v) => cambiarGrupo(pestanaActiva, { destinoNormal: v })}
+                />
               );
             })()}
 
@@ -426,6 +493,12 @@ export default function UploadPage() {
                     </div>
                   </div>
                 )}
+                {ed.dividir && (
+                  <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                    <SelectorDestino etiqueta="Ventas" lista={modulosExistentes.ventas} valor={ed.destinoVentas} onChange={(v) => cambiarGrupo(pestanaActiva, { destinoVentas: v })} />
+                    <SelectorDestino etiqueta="Compras" lista={modulosExistentes.compras} valor={ed.destinoCompras} onChange={(v) => cambiarGrupo(pestanaActiva, { destinoCompras: v })} />
+                  </div>
+                )}
               </div>
             )}
 
@@ -460,6 +533,12 @@ export default function UploadPage() {
                       </div>
                     </div>
                   )}
+                  {ed.separar && (
+                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                      <SelectorDestino etiqueta="Ventas" lista={modulosExistentes.ventas} valor={ed.destinoVentas} onChange={(v) => cambiarGrupo(pestanaActiva, { destinoVentas: v })} />
+                      <SelectorDestino etiqueta="Compras" lista={modulosExistentes.compras} valor={ed.destinoCompras} onChange={(v) => cambiarGrupo(pestanaActiva, { destinoCompras: v })} />
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -478,6 +557,9 @@ export default function UploadPage() {
                   {ed.crearStock ? "✓ Se va a crear el módulo Stock" : "+ Crear también un módulo Stock"}
                 </button>
                 {ed.crearStock && (
+                  <SelectorDestino etiqueta="Stock" lista={modulosExistentes.stock} valor={ed.destinoStock} onChange={(v) => cambiarGrupo(pestanaActiva, { destinoStock: v })} />
+                )}
+                {ed.crearStock && ed.destinoStock === "nuevo" && (
                   <p className="suave pequeno" style={{ marginTop: 8 }}>
                     💡 Después de crearlo, entra a ese módulo y marca desde cuántas unidades quieres que Frondix te
                     avise antes de que se te agote un producto.

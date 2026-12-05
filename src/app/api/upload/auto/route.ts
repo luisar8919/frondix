@@ -40,6 +40,15 @@ interface SeleccionGrupo {
   // -- si no vienen (o vienen vacíos), se usa "<nombre> - Ventas"/"- Compras".
   nombreVentas?: string;
   nombreCompras?: string;
+  // Si el usuario eligió "cargar en un módulo existente" en vez de crear uno
+  // nuevo: el id de ese dataset ya existente, o "nuevo"/ausente para crear.
+  // destinoNormal aplica cuando NI dividir NI separar están marcados (un solo
+  // módulo); destinoVentas/destinoCompras cuando sí (cada mitad por separado);
+  // destinoStock para el módulo Stock opcional (crearStock).
+  destinoNormal?: string;
+  destinoVentas?: string;
+  destinoCompras?: string;
+  destinoStock?: string;
 }
 
 // Crea una tabla maestra (Clientes/Proveedores) con un valor por fila, para
@@ -66,28 +75,32 @@ async function crearTablaMaestra(
 }
 
 // Arma la tabla maestra de Clientes o Proveedores a partir de los valores
-// distintos de la columna de contraparte de un módulo YA creado, y enlaza esa
-// columna a la maestra -- mismo resultado que ya hacía el camino "separar"
-// (Monto+Costo en la misma fila), reusado acá para que los otros dos caminos
-// de importación (dividir por Tipo, y una tabla ya puramente Ventas o
-// Compras) se comporten igual. Antes de esto, SOLO el camino "separar" creaba
-// estas tablas -- el más común (dividir por Tipo, o subir Ventas/Compras ya
-// separadas) se quedaba sin ellas.
-async function crearMaestroYEnlazar(
+// distintos de la columna de contraparte, y enlaza esa columna a la maestra --
+// mismo resultado para los 3 caminos de importación (normal, dividir por
+// Tipo, separar por Monto+Costo). `destino` trae las columnas REALES del
+// módulo donde van a parar los datos (que en el camino "acoplar a uno
+// existente" puede tener otra key que la del Excel) -- si esa columna YA
+// estaba enlazada a algo (un módulo existente que ya tenía su propia tabla de
+// Clientes/Proveedores), no se crea una maestra nueva ni se toca el enlace.
+async function crearMaestroSiNoEnlazado(
   supabase: SupabaseClient,
   empresaId: string,
-  datasetId: string,
-  filas: Record<string, unknown>[],
-  claveColumna: string,
+  destino: { datasetId: string; columnas: Columna[] } | undefined,
+  filasOrigen: Record<string, unknown>[],
+  claveOrigen: string,
+  rol: "cliente" | "proveedor",
   nombreTabla: string
 ): Promise<{ datasetId: string; nombre: string; filasImportadas: number } | null> {
-  const valores = valoresDistintos(filas, claveColumna);
+  if (!destino) return null;
+  const col = destino.columnas.find((c) => c.rol === rol);
+  if (!col || col.enlace) return null;
+  const valores = valoresDistintos(filasOrigen, claveOrigen);
   const maestro = await crearTablaMaestra(supabase, empresaId, nombreTabla, valores);
   if (!maestro) return null;
-  const { data: ds } = await supabase.from("datasets").select("columnas").eq("id", datasetId).single();
+  const { data: ds } = await supabase.from("datasets").select("columnas").eq("id", destino.datasetId).single();
   if (ds) {
-    const cols = (ds.columnas as Columna[]).map((c) => (c.key === claveColumna ? { ...c, enlace: maestro } : c));
-    await supabase.from("datasets").update({ columnas: cols }).eq("id", datasetId);
+    const cols = (ds.columnas as Columna[]).map((c) => (c.key === col.key ? { ...c, enlace: maestro } : c));
+    await supabase.from("datasets").update({ columnas: cols }).eq("id", destino.datasetId);
   }
   return { datasetId: maestro.datasetId, nombre: nombreTabla, filasImportadas: valores.length };
 }
@@ -96,23 +109,30 @@ async function crearMaestroYEnlazar(
 // (rol "categoria", ver roles.ts) -- a diferencia de Cliente/Proveedor, una
 // categoría no distingue Ventas de Compras, así que UNA sola tabla
 // "Categorías" se enlaza a la vez en Ventas Y Compras cuando el camino
-// "dividir por Tipo" generó los dos módulos con esa misma columna. Así el
-// registro manual (web) autocompleta contra las categorías ya usadas, en vez
-// de texto libre sin estandarizar ("alimentación" vs "fiestas" vs "Fiesta").
-async function crearMaestroCategoriaYEnlazar(
+// "dividir por Tipo" generó los dos módulos con esa misma columna. Mismo
+// chequeo de "ya enlazado" que crearMaestroSiNoEnlazado, por destino.
+async function crearMaestroCategoriaSiNoEnlazado(
   supabase: SupabaseClient,
   empresaId: string,
-  objetivos: { datasetId: string; filas: Record<string, unknown>[]; claveColumna: string }[]
+  objetivos: { destino: { datasetId: string; columnas: Columna[] } | undefined; filas: Record<string, unknown>[]; claveOrigen: string }[]
 ): Promise<{ datasetId: string; nombre: string; filasImportadas: number } | null> {
-  if (objetivos.length === 0) return null;
-  const valores = [...new Set(objetivos.flatMap((o) => valoresDistintos(o.filas, o.claveColumna)))].sort((a, b) => a.localeCompare(b, "es"));
+  const targets = objetivos
+    .map((o) => {
+      if (!o.destino) return null;
+      const col = o.destino.columnas.find((c) => c.rol === "categoria");
+      if (!col || col.enlace) return null;
+      return { datasetId: o.destino.datasetId, colKey: col.key, filas: o.filas, claveOrigen: o.claveOrigen };
+    })
+    .filter((x): x is { datasetId: string; colKey: string; filas: Record<string, unknown>[]; claveOrigen: string } => !!x);
+  if (targets.length === 0) return null;
+  const valores = [...new Set(targets.flatMap((t) => valoresDistintos(t.filas, t.claveOrigen)))].sort((a, b) => a.localeCompare(b, "es"));
   const maestro = await crearTablaMaestra(supabase, empresaId, "Categorías", valores);
   if (!maestro) return null;
-  for (const o of objetivos) {
-    const { data: ds } = await supabase.from("datasets").select("columnas").eq("id", o.datasetId).single();
+  for (const t of targets) {
+    const { data: ds } = await supabase.from("datasets").select("columnas").eq("id", t.datasetId).single();
     if (ds) {
-      const cols = (ds.columnas as Columna[]).map((c) => (c.key === o.claveColumna ? { ...c, enlace: maestro } : c));
-      await supabase.from("datasets").update({ columnas: cols }).eq("id", o.datasetId);
+      const cols = (ds.columnas as Columna[]).map((c) => (c.key === t.colKey ? { ...c, enlace: maestro } : c));
+      await supabase.from("datasets").update({ columnas: cols }).eq("id", t.datasetId);
     }
   }
   return { datasetId: maestro.datasetId, nombre: "Categorías", filasImportadas: valores.length };
@@ -175,6 +195,61 @@ async function crearModuloStockSiPedido(
   return { datasetId: datasetStock.id, nombre: datasetStock.nombre, filasImportadas: filas.length };
 }
 
+// Variante de crearModuloStockSiPedido para cuando el usuario eligió acoplar
+// a un módulo Stock YA EXISTENTE en vez de crear uno nuevo: agrega solo los
+// productos que todavía no están ahí (comparados contra los registros reales
+// del dataset, no contra lo que se acaba de importar) y enlaza cada módulo
+// de Ventas/Compras que lo pidió -- salvo que esa columna de Producto ya
+// estuviera enlazada a algo (a este Stock u otro), en cuyo caso no se toca.
+async function acoplarStock(
+  supabase: SupabaseClient,
+  stockDatasetId: string,
+  productos: string[],
+  stockGlobal: Map<string, number>,
+  datasetsAEnlazar: { datasetId: string; columnaKey: string }[],
+  avisos: string[]
+): Promise<{ datasetId: string; nombre: string; filasImportadas: number } | null> {
+  const { data: stockDs } = await supabase.from("datasets").select("nombre, columnas").eq("id", stockDatasetId).single();
+  if (!stockDs) return null;
+  const columnasStock = stockDs.columnas as Columna[];
+  const colProducto = columnasStock.find((c) => c.rol === "producto");
+  if (!colProducto) {
+    avisos.push(`"${stockDs.nombre}" no tiene una columna de Producto reconocible -- no se le pudieron agregar productos.`);
+    return null;
+  }
+  const colCantidad = columnasStock.find((c) => c.key === "cantidad") ?? columnasStock.find((c) => c.rol === "stock");
+
+  const { data: existentes } = await supabase.from("records").select("data").eq("dataset_id", stockDatasetId).is("eliminado_en", null);
+  const yaExisten = new Set((existentes ?? []).map((r) => String((r.data as Record<string, unknown>)[colProducto.key] ?? "")));
+  const nuevos = productos.filter((p) => !yaExisten.has(p));
+  if (nuevos.length > 0) {
+    const filas = nuevos.map((producto) => ({
+      [colProducto.key]: producto,
+      ...(colCantidad ? { [colCantidad.key]: stockGlobal.get(producto) ?? 0 } : {}),
+    }));
+    const errorInsertar = await insertarRegistros(supabase, stockDatasetId, filas);
+    if (errorInsertar) avisos.push(`No se pudieron agregar los productos nuevos a "${stockDs.nombre}": ${errorInsertar}`);
+  }
+
+  for (const d of datasetsAEnlazar) {
+    const { data: ds } = await supabase.from("datasets").select("columnas, reglas").eq("id", d.datasetId).single();
+    if (!ds) continue;
+    const colYa = (ds.columnas as Columna[]).find((c) => c.key === d.columnaKey);
+    if (colYa?.enlace) continue; // ya enlazado a algo, no se toca
+    const cols = (ds.columnas as Columna[]).map((c) =>
+      c.key === d.columnaKey ? { ...c, enlace: { datasetId: stockDatasetId, columnaKey: colProducto.key } } : c
+    );
+    const reglasActuales = (ds.reglas as Regla[]) ?? [];
+    const construida = plantillaPorClave("ajustar_stock").construir(cols, "");
+    const nuevasReglas = reglasActuales.some((r) => r.accion.tipo === "ajustar_stock") || !construida
+      ? reglasActuales
+      : [...reglasActuales, { ...construida, id: crypto.randomUUID() } satisfies Regla];
+    await supabase.from("datasets").update({ columnas: cols, reglas: nuevasReglas }).eq("id", d.datasetId);
+  }
+
+  return { datasetId: stockDatasetId, nombre: stockDs.nombre, filasImportadas: nuevos.length };
+}
+
 // Crea un módulo: completa la fecha si falta (ver abajo), inserta el dataset
 // y sus filas. Reusado para el camino normal, cada mitad de un grupo
 // dividido, y el módulo Stock.
@@ -185,7 +260,7 @@ async function crearModulo(
   columnasBase: Columna[],
   filasBase: Record<string, unknown>[],
   avisos: string[]
-): Promise<{ datasetId: string; nombre: string; filasImportadas: number } | { error: string }> {
+): Promise<{ datasetId: string; nombre: string; filasImportadas: number; columnas: Columna[] } | { error: string }> {
   // Los reportes/highlights dependen de tener una fecha (tendencia mensual,
   // "últimos 50 registros"). Si no hay ninguna columna de fecha, se agrega una
   // con la fecha de hoy como referencia en vez de dejarlo sin fecha.
@@ -219,7 +294,92 @@ async function crearModulo(
     return { error: `No se pudo importar "${nombre}": ${errorInsertar}` };
   }
 
-  return { datasetId: dataset.id, nombre, filasImportadas: filas.length };
+  return { datasetId: dataset.id, nombre, filasImportadas: filas.length, columnas };
+}
+
+// Variante de crearModulo para cuando el usuario eligió acoplar a un módulo
+// YA EXISTENTE en vez de crear uno nuevo: mapea cada columna del Excel a una
+// columna del destino por ROL (si tiene uno asignado) o por LABEL (si no
+// tiene rol) -- la que no calce con ninguna se agrega como columna nueva al
+// destino (así el módulo existente queda "al día" con lo que trae este
+// Excel, en vez de descartar esos datos o crear un módulo duplicado).
+async function cargarEnModuloExistente(
+  supabase: SupabaseClient,
+  datasetId: string,
+  columnasOrigen: Columna[],
+  filasOrigen: Record<string, unknown>[],
+  avisos: string[]
+): Promise<{ datasetId: string; nombre: string; filasImportadas: number; columnas: Columna[] } | { error: string }> {
+  const { data: destino, error } = await supabase.from("datasets").select("nombre, columnas").eq("id", datasetId).single();
+  if (error || !destino) return { error: "No se encontró el módulo existente elegido para cargar los datos" };
+  let columnasDestino = destino.columnas as Columna[];
+
+  const mapaClaves = new Map<string, string>(); // key en el Excel -> key real en el destino
+  for (const co of columnasOrigen) {
+    const match =
+      (co.rol && columnasDestino.find((cd) => cd.rol === co.rol)) ||
+      columnasDestino.find((cd) => cd.label.trim().toLowerCase() === co.label.trim().toLowerCase());
+    if (match) {
+      mapaClaves.set(co.key, match.key);
+    } else {
+      let key = co.key;
+      let n = 2;
+      while (columnasDestino.some((cd) => cd.key === key)) key = `${co.key}_${n++}`;
+      columnasDestino = [...columnasDestino, { ...co, key }];
+      mapaClaves.set(co.key, key);
+      avisos.push(`Se agregó la columna "${co.label}" al módulo "${destino.nombre}" para poder cargar estos datos ahí.`);
+    }
+  }
+
+  const filas = filasOrigen.map((f) => {
+    const nueva: Record<string, unknown> = {};
+    for (const [keyOrigen, valor] of Object.entries(f)) {
+      const keyDestino = mapaClaves.get(keyOrigen);
+      if (keyDestino) nueva[keyDestino] = valor;
+    }
+    return nueva;
+  });
+
+  // Si el destino ya tiene una columna de Fecha y el Excel no traía ninguna
+  // (mapeada a ella), se completa con la fecha de hoy -- mismo criterio que
+  // crearModulo() usa para un módulo nuevo sin fecha.
+  const colFechaDestino = columnasDestino.find((c) => c.rol === "fecha");
+  if (colFechaDestino && !columnasOrigen.some((c) => c.rol === "fecha")) {
+    const hoy = new Date().toISOString().slice(0, 10);
+    for (const f of filas) f[colFechaDestino.key] = hoy;
+  }
+
+  if (columnasDestino !== destino.columnas) {
+    await supabase.from("datasets").update({ columnas: columnasDestino }).eq("id", datasetId);
+  }
+
+  const invalidas = filas.filter((f) => validarCamposRegistro(columnasDestino, f, destino.nombre) !== null).length;
+  if (invalidas > 0) {
+    avisos.push(`${invalidas} fila(s) para "${destino.nombre}" tienen un campo obligatorio vacío o un monto negativo -- se cargaron igual, revísalas.`);
+  }
+
+  const errorInsertar = await insertarRegistros(supabase, datasetId, filas);
+  if (errorInsertar) return { error: `No se pudo cargar en "${destino.nombre}": ${errorInsertar}` };
+
+  return { datasetId, nombre: destino.nombre, filasImportadas: filas.length, columnas: columnasDestino };
+}
+
+// Punto único de entrada para "crear o acoplar": si `destino` trae el id de un
+// módulo ya existente, los datos se cargan ahí (extendiendo su estructura si
+// hace falta); si no (ausente o "nuevo"), se crea un módulo nuevo como siempre.
+async function crearOAcoplar(
+  supabase: SupabaseClient,
+  empresaId: string,
+  destino: string | undefined,
+  nombre: string,
+  columnasBase: Columna[],
+  filasBase: Record<string, unknown>[],
+  avisos: string[]
+): Promise<{ datasetId: string; nombre: string; filasImportadas: number; columnas: Columna[] } | { error: string }> {
+  if (destino && destino !== "nuevo") {
+    return cargarEnModuloExistente(supabase, destino, columnasBase, filasBase, avisos);
+  }
+  return crearModulo(supabase, empresaId, nombre, columnasBase, filasBase, avisos);
 }
 
 // Columnas de un grupo con label/rol ya editados por el usuario -- sin tocar
@@ -310,11 +470,17 @@ export async function POST(request: NextRequest) {
     if (sel?.dividir) return suma + (roles.has("cliente") ? 1 : 0) + (roles.has("proveedor") ? 1 : 0);
     return suma + (roles.has("cliente") || roles.has("proveedor") ? 1 : 0);
   }, 0);
+  // Un grupo cuyo destino es un módulo YA EXISTENTE (acoplar) no crea un
+  // dataset nuevo ahí -- se descuenta del conteo de arriba, grupo por grupo.
+  const esNuevo = (destino: string | undefined) => !destino || destino === "nuevo";
   const modulosNuevos =
-    gruposAImportar.length +
-    gruposAImportar.filter(({ sel }) => sel?.crearStock).length +
-    gruposAImportar.filter(({ sel }) => sel?.dividir).length +
-    gruposAImportar.filter(({ sel }) => sel?.separar).length +
+    gruposAImportar.reduce((suma, { sel }) => {
+      if (sel?.dividir || sel?.separar) {
+        return suma + (esNuevo(sel?.destinoVentas) ? 1 : 0) + (esNuevo(sel?.destinoCompras) ? 1 : 0);
+      }
+      return suma + (esNuevo(sel?.destinoNormal) ? 1 : 0);
+    }, 0) +
+    gruposAImportar.filter(({ sel }) => sel?.crearStock && esNuevo(sel?.destinoStock)).length +
     maestrosPorGrupo +
     (hayCategoria ? 1 : 0);
   const { actuales: modulosActuales, limite } = await limiteModulos(supabase, empresaId);
@@ -502,62 +668,50 @@ export async function POST(request: NextRequest) {
         { key: "cantidad", label: "Cantidad", tipo: "numero", rol: "cantidad", sospechosa: false },
       ];
 
-      let datasetVentasId: string | null = null;
+      let rVentas: { datasetId: string; columnas: Columna[] } | undefined;
       if (separacion.ventas.length > 0) {
-        const r = await crearModulo(supabase, empresaId, nombreVentas, columnasVentas, separacion.ventas, avisos);
+        const r = await crearOAcoplar(supabase, empresaId, sel?.destinoVentas, nombreVentas, columnasVentas, separacion.ventas, avisos);
         if ("error" in r) return NextResponse.json({ error: r.error, creadosHastaAhora: creados }, { status: 500 });
-        creados.push({ ...r, hojas: grupo.hojas });
-        datasetVentasId = r.datasetId;
+        creados.push({ datasetId: r.datasetId, nombre: r.nombre, hojas: grupo.hojas, filasImportadas: r.filasImportadas });
+        rVentas = r;
       }
-      let datasetComprasId: string | null = null;
+      let rCompras: { datasetId: string; columnas: Columna[] } | undefined;
       if (separacion.compras.length > 0) {
         // Se llama "Compras" para que encaje con la estructura estándar de la
         // app (tipoModulo === "compras", Cuentas por pagar, Reportes, etc.) --
         // mismo nombre que el camino "dividir" por columna Tipo. Solo se crea
         // si el usuario marcó explícitamente un campo como "Costo" al revisar
         // la carga (`info.cCosto`, chequeado más arriba antes de armar `separacion`).
-        const r = await crearModulo(supabase, empresaId, nombreCompras, columnasCompras, separacion.compras, avisos);
+        const r = await crearOAcoplar(supabase, empresaId, sel?.destinoCompras, nombreCompras, columnasCompras, separacion.compras, avisos);
         if ("error" in r) return NextResponse.json({ error: r.error, creadosHastaAhora: creados }, { status: 500 });
-        creados.push({ ...r, hojas: grupo.hojas });
-        datasetComprasId = r.datasetId;
+        creados.push({ datasetId: r.datasetId, nombre: r.nombre, hojas: grupo.hojas, filasImportadas: r.filasImportadas });
+        rCompras = r;
       }
 
       // Tablas maestras de Clientes/Proveedores: un nombre por fila distinta
       // encontrada, enlazadas desde la columna de Cliente/Proveedor recién
-      // creada -- así el registro manual elige de una lista (o crea uno nuevo
-      // al vuelo, ver /api/records/[datasetId]).
-      if (datasetVentasId) {
-        const clientes = valoresDistintos(separacion.ventas, "cliente");
-        const maestro = await crearTablaMaestra(supabase, empresaId, "Clientes", clientes);
-        if (maestro) {
-          const { data: ds } = await supabase.from("datasets").select("columnas").eq("id", datasetVentasId).single();
-          if (ds) {
-            const cols = (ds.columnas as Columna[]).map((c) => (c.key === "cliente" ? { ...c, enlace: maestro } : c));
-            await supabase.from("datasets").update({ columnas: cols }).eq("id", datasetVentasId);
-          }
-          creados.push({ datasetId: maestro.datasetId, nombre: "Clientes", hojas: [], filasImportadas: clientes.length });
-        }
-      }
-      if (datasetComprasId && info.cProveedor) {
-        const proveedores = valoresDistintos(separacion.compras, "proveedor");
-        const maestro = await crearTablaMaestra(supabase, empresaId, "Proveedores", proveedores);
-        if (maestro) {
-          const { data: ds } = await supabase.from("datasets").select("columnas").eq("id", datasetComprasId).single();
-          if (ds) {
-            const cols = (ds.columnas as Columna[]).map((c) => (c.key === "proveedor" ? { ...c, enlace: maestro } : c));
-            await supabase.from("datasets").update({ columnas: cols }).eq("id", datasetComprasId);
-          }
-          creados.push({ datasetId: maestro.datasetId, nombre: "Proveedores", hojas: [], filasImportadas: proveedores.length });
-        }
+      // creada (o la que ya tenía el módulo existente, si se acopló ahí) --
+      // así el registro manual elige de una lista (o crea uno nuevo al vuelo,
+      // ver /api/records/[datasetId]). Si el destino ya tenía su propia tabla
+      // enlazada, no se crea una nueva (ver crearMaestroSiNoEnlazado).
+      const maestroClientes = await crearMaestroSiNoEnlazado(supabase, empresaId, rVentas, separacion.ventas, "cliente", "cliente", "Clientes");
+      if (maestroClientes) creados.push({ ...maestroClientes, hojas: [] });
+      if (info.cProveedor) {
+        const maestroProveedores = await crearMaestroSiNoEnlazado(supabase, empresaId, rCompras, separacion.compras, "proveedor", "proveedor", "Proveedores");
+        if (maestroProveedores) creados.push({ ...maestroProveedores, hojas: [] });
       }
 
       if (sel?.crearStock && info.cProducto) {
         const productos = valoresDistintos([...separacion.ventas, ...separacion.compras], "producto");
+        const colProductoVentas = rVentas?.columnas.find((c) => c.rol === "producto");
+        const colProductoCompras = rCompras?.columnas.find((c) => c.rol === "producto");
         const enlazar = [
-          ...(datasetVentasId ? [{ datasetId: datasetVentasId, columnaKey: "producto" }] : []),
-          ...(datasetComprasId ? [{ datasetId: datasetComprasId, columnaKey: "producto" }] : []),
+          ...(rVentas && colProductoVentas ? [{ datasetId: rVentas.datasetId, columnaKey: colProductoVentas.key }] : []),
+          ...(rCompras && colProductoCompras ? [{ datasetId: rCompras.datasetId, columnaKey: colProductoCompras.key }] : []),
         ];
-        const r = await crearModuloStockSiPedido(supabase, empresaId, productos, stockGlobal, enlazar);
+        const r = sel.destinoStock && sel.destinoStock !== "nuevo"
+          ? await acoplarStock(supabase, sel.destinoStock, productos, stockGlobal, enlazar, avisos)
+          : await crearModuloStockSiPedido(supabase, empresaId, productos, stockGlobal, enlazar);
         if (r) creados.push({ ...r, hojas: [] });
       }
       continue;
@@ -590,48 +744,51 @@ export async function POST(request: NextRequest) {
         columnasCompras = [...columnasCompras, { key: "proveedor", label: "Proveedor", tipo: "texto", rol: "proveedor", sospechosa: false }];
       }
 
-      let datasetVentasId: string | null = null;
+      let rVentas: { datasetId: string; columnas: Columna[] } | undefined;
       if (division.ventas.length > 0) {
-        const r = await crearModulo(supabase, empresaId, nombreVentas, columnasVentas, division.ventas, avisos);
+        const r = await crearOAcoplar(supabase, empresaId, sel?.destinoVentas, nombreVentas, columnasVentas, division.ventas, avisos);
         if ("error" in r) return NextResponse.json({ error: r.error, creadosHastaAhora: creados }, { status: 500 });
-        creados.push({ ...r, hojas: grupo.hojas });
-        datasetVentasId = r.datasetId;
+        creados.push({ datasetId: r.datasetId, nombre: r.nombre, hojas: grupo.hojas, filasImportadas: r.filasImportadas });
+        rVentas = r;
       }
-      let datasetComprasId: string | null = null;
+      let rCompras: { datasetId: string; columnas: Columna[] } | undefined;
       if (division.compras.length > 0) {
-        const r = await crearModulo(supabase, empresaId, nombreCompras, columnasCompras, division.compras, avisos);
+        const r = await crearOAcoplar(supabase, empresaId, sel?.destinoCompras, nombreCompras, columnasCompras, division.compras, avisos);
         if ("error" in r) return NextResponse.json({ error: r.error, creadosHastaAhora: creados }, { status: 500 });
-        creados.push({ ...r, hojas: grupo.hojas });
-        datasetComprasId = r.datasetId;
+        creados.push({ datasetId: r.datasetId, nombre: r.nombre, hojas: grupo.hojas, filasImportadas: r.filasImportadas });
+        rCompras = r;
       }
 
-      const cClienteVentas = datasetVentasId && columnasVentas.find((c) => c.rol === "cliente");
-      if (datasetVentasId && cClienteVentas) {
-        const maestro = await crearMaestroYEnlazar(supabase, empresaId, datasetVentasId, division.ventas, cClienteVentas.key, "Clientes");
+      const cClienteVentas = columnasVentas.find((c) => c.rol === "cliente");
+      if (cClienteVentas) {
+        const maestro = await crearMaestroSiNoEnlazado(supabase, empresaId, rVentas, division.ventas, cClienteVentas.key, "cliente", "Clientes");
         if (maestro) creados.push({ ...maestro, hojas: [] });
       }
-      const cProveedorCompras = datasetComprasId && columnasCompras.find((c) => c.rol === "proveedor");
-      if (datasetComprasId && cProveedorCompras) {
-        const maestro = await crearMaestroYEnlazar(supabase, empresaId, datasetComprasId, division.compras, cProveedorCompras.key, "Proveedores");
+      const cProveedorCompras = columnasCompras.find((c) => c.rol === "proveedor");
+      if (cProveedorCompras) {
+        const maestro = await crearMaestroSiNoEnlazado(supabase, empresaId, rCompras, division.compras, cProveedorCompras.key, "proveedor", "Proveedores");
         if (maestro) creados.push({ ...maestro, hojas: [] });
       }
 
-      const objetivosCategoria: { datasetId: string; filas: Record<string, unknown>[]; claveColumna: string }[] = [];
+      const objetivosCategoria: { destino: { datasetId: string; columnas: Columna[] } | undefined; filas: Record<string, unknown>[]; claveOrigen: string }[] = [];
       const cCategoriaVentas = columnasVentas.find((c) => c.rol === "categoria");
-      if (datasetVentasId && cCategoriaVentas) objetivosCategoria.push({ datasetId: datasetVentasId, filas: division.ventas, claveColumna: cCategoriaVentas.key });
+      if (cCategoriaVentas) objetivosCategoria.push({ destino: rVentas, filas: division.ventas, claveOrigen: cCategoriaVentas.key });
       const cCategoriaCompras = columnasCompras.find((c) => c.rol === "categoria");
-      if (datasetComprasId && cCategoriaCompras) objetivosCategoria.push({ datasetId: datasetComprasId, filas: division.compras, claveColumna: cCategoriaCompras.key });
-      const maestroCategoria = await crearMaestroCategoriaYEnlazar(supabase, empresaId, objetivosCategoria);
+      if (cCategoriaCompras) objetivosCategoria.push({ destino: rCompras, filas: division.compras, claveOrigen: cCategoriaCompras.key });
+      const maestroCategoria = await crearMaestroCategoriaSiNoEnlazado(supabase, empresaId, objetivosCategoria);
       if (maestroCategoria) creados.push({ ...maestroCategoria, hojas: [] });
 
       if (sel?.crearStock && info.cProducto) {
-        const claveProducto = info.cProducto.key;
-        const productos = valoresDistintos([...division.ventas, ...division.compras], claveProducto);
+        const productos = valoresDistintos([...division.ventas, ...division.compras], info.cProducto.key);
+        const colProductoVentas = rVentas?.columnas.find((c) => c.rol === "producto");
+        const colProductoCompras = rCompras?.columnas.find((c) => c.rol === "producto");
         const enlazar = [
-          ...(datasetVentasId ? [{ datasetId: datasetVentasId, columnaKey: claveProducto }] : []),
-          ...(datasetComprasId ? [{ datasetId: datasetComprasId, columnaKey: claveProducto }] : []),
+          ...(rVentas && colProductoVentas ? [{ datasetId: rVentas.datasetId, columnaKey: colProductoVentas.key }] : []),
+          ...(rCompras && colProductoCompras ? [{ datasetId: rCompras.datasetId, columnaKey: colProductoCompras.key }] : []),
         ];
-        const r = await crearModuloStockSiPedido(supabase, empresaId, productos, stockGlobal, enlazar);
+        const r = sel.destinoStock && sel.destinoStock !== "nuevo"
+          ? await acoplarStock(supabase, sel.destinoStock, productos, stockGlobal, enlazar, avisos)
+          : await crearModuloStockSiPedido(supabase, empresaId, productos, stockGlobal, enlazar);
         if (r) creados.push({ ...r, hojas: [] });
       }
       continue;
@@ -644,24 +801,25 @@ export async function POST(request: NextRequest) {
         ? [...columnas, { key: "cliente", label: "Cliente", tipo: "texto" as const, rol: "cliente" as const, sospechosa: false }]
         : columnas;
 
-    const r = await crearModulo(supabase, empresaId, nombreDataset, columnasFinal, grupo.filas, avisos);
+    const r = await crearOAcoplar(supabase, empresaId, sel?.destinoNormal, nombreDataset, columnasFinal, grupo.filas, avisos);
     if ("error" in r) return NextResponse.json({ error: r.error, creadosHastaAhora: creados }, { status: 500 });
-    creados.push({ ...r, hojas: grupo.hojas });
+    creados.push({ datasetId: r.datasetId, nombre: r.nombre, hojas: grupo.hojas, filasImportadas: r.filasImportadas });
 
     // Tabla maestra de Clientes/Proveedores -- mismo criterio que en los otros
-    // dos caminos (dividir por Tipo, separar), ver crearMaestroYEnlazar.
+    // dos caminos (dividir por Tipo, separar), ver crearMaestroSiNoEnlazado.
     const cContraparte = columnasFinal.find((c) => c.rol === "cliente" || c.rol === "proveedor");
     if (cContraparte) {
-      const nombreTabla = cContraparte.rol === "cliente" ? "Clientes" : "Proveedores";
-      const maestro = await crearMaestroYEnlazar(supabase, empresaId, r.datasetId, grupo.filas, cContraparte.key, nombreTabla);
+      const rolContraparte = cContraparte.rol === "cliente" ? "cliente" : "proveedor";
+      const nombreTabla = rolContraparte === "cliente" ? "Clientes" : "Proveedores";
+      const maestro = await crearMaestroSiNoEnlazado(supabase, empresaId, r, grupo.filas, cContraparte.key, rolContraparte, nombreTabla);
       if (maestro) creados.push({ ...maestro, hojas: [] });
     }
 
     // Tabla maestra de Categorías -- mismo criterio que Clientes/Proveedores.
     const cCategoria = columnasFinal.find((c) => c.rol === "categoria");
     if (cCategoria) {
-      const maestroCategoria = await crearMaestroCategoriaYEnlazar(supabase, empresaId, [
-        { datasetId: r.datasetId, filas: grupo.filas, claveColumna: cCategoria.key },
+      const maestroCategoria = await crearMaestroCategoriaSiNoEnlazado(supabase, empresaId, [
+        { destino: r, filas: grupo.filas, claveOrigen: cCategoria.key },
       ]);
       if (maestroCategoria) creados.push({ ...maestroCategoria, hojas: [] });
     }
@@ -672,11 +830,12 @@ export async function POST(request: NextRequest) {
     // real para ese producto, se usa esa cantidad; si no, empieza en 0 y el
     // usuario la corrige a mano después.
     if (sel?.crearStock && info.cProducto) {
-      const claveProducto = info.cProducto.key;
-      const productos = valoresDistintos(grupo.filas, claveProducto);
-      const stock = await crearModuloStockSiPedido(supabase, empresaId, productos, stockGlobal, [
-        { datasetId: r.datasetId, columnaKey: claveProducto },
-      ]);
+      const productos = valoresDistintos(grupo.filas, info.cProducto.key);
+      const colProducto = r.columnas.find((c) => c.rol === "producto");
+      const enlazar = colProducto ? [{ datasetId: r.datasetId, columnaKey: colProducto.key }] : [];
+      const stock = sel.destinoStock && sel.destinoStock !== "nuevo"
+        ? await acoplarStock(supabase, sel.destinoStock, productos, stockGlobal, enlazar, avisos)
+        : await crearModuloStockSiPedido(supabase, empresaId, productos, stockGlobal, enlazar);
       if (stock) creados.push({ ...stock, hojas: [] });
     }
   }
