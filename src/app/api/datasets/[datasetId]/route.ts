@@ -15,14 +15,23 @@ async function cargar(ctx: Ctx) {
   const supabase = await crearClienteServidor();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { error: NextResponse.json({ error: "No autenticado" }, { status: 401 }) };
-  const { data: todas } = await supabase.from("datasets").select("id, nombre, columnas, incluye_igv, moneda, reglas");
+  // "usa_mesas" (migración 48): si todavía no se corrió, se sigue sin ese
+  // campo (el checkbox de EditarTabla no persiste, pero nada más se rompe)
+  // en vez de tirar abajo la carga/edición de CUALQUIER módulo.
+  let usaMesasColumnaExiste = true;
+  let { data: todas } = await supabase.from("datasets").select("id, nombre, columnas, incluye_igv, moneda, reglas, usa_mesas");
+  if (!todas) {
+    usaMesasColumnaExiste = false;
+    ({ data: todas } = await supabase.from("datasets").select("id, nombre, columnas, incluye_igv, moneda, reglas"));
+  }
   const fila = (todas ?? []).find((d) => d.id === datasetId);
   if (!fila) return { error: NextResponse.json({ error: "Tabla no encontrada" }, { status: 404 }) };
   const actual = fila as DatasetResumen;
   return {
-    supabase, datasetId, actual,
+    supabase, datasetId, actual, usaMesasColumnaExiste,
     incluyeIgvActual: !!fila.incluye_igv,
     monedaActual: fila.moneda ?? "PEN",
+    usaMesasActual: !!(fila as { usa_mesas?: boolean }).usa_mesas,
     reglasActual: (fila.reglas as Regla[]) ?? [],
     otras: (todas ?? []).filter((d) => d.id !== datasetId) as DatasetResumen[],
   };
@@ -50,13 +59,14 @@ async function romperEnlaces(supabase: SupabaseClient, otras: DatasetResumen[], 
 export async function PUT(req: NextRequest, ctx: Ctx) {
   const c = await cargar(ctx);
   if ("error" in c) return c.error;
-  const { supabase, datasetId, actual, incluyeIgvActual, monedaActual, reglasActual, otras } = c;
+  const { supabase, datasetId, actual, incluyeIgvActual, monedaActual, usaMesasActual, usaMesasColumnaExiste, reglasActual, otras } = c;
 
-  const { nombre, columnas, incluyeIgv, moneda, reglas, confirmar, rellenarCampo } = (await req.json().catch(() => ({}))) as {
+  const { nombre, columnas, incluyeIgv, moneda, usaMesas, reglas, confirmar, rellenarCampo } = (await req.json().catch(() => ({}))) as {
     nombre?: string;
     columnas?: ColumnaPropuesta[];
     incluyeIgv?: boolean;
     moneda?: string;
+    usaMesas?: boolean;
     reglas?: Regla[];
     confirmar?: boolean;
     // Catálogo de automatizaciones ("columnaFaltante", recetas.ts): al activar
@@ -81,7 +91,14 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
 
   const { data: actualizadas, error } = await supabase
     .from("datasets")
-    .update({ nombre: nombreFinal, columnas: plan.columnas, incluye_igv: incluyeIgv ?? incluyeIgvActual, moneda: moneda ?? monedaActual, reglas: reglas ?? reglasActual })
+    .update({
+      nombre: nombreFinal, columnas: plan.columnas, incluye_igv: incluyeIgv ?? incluyeIgvActual, moneda: moneda ?? monedaActual,
+      reglas: reglas ?? reglasActual,
+      // Si la migración 48 todavía no corrió, ni se intenta escribir esta
+      // columna -- "Usar mesas" simplemente no se guarda, el resto del
+      // guardado (nombre/campos/IGV/moneda/reglas) sigue andando igual.
+      ...(usaMesasColumnaExiste ? { usa_mesas: usaMesas ?? usaMesasActual } : {}),
+    })
     .eq("id", datasetId)
     .select("id");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -106,7 +123,11 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
       );
     }
   }
-  return NextResponse.json({ nombre: nombreFinal, columnas: plan.columnas, incluyeIgv: incluyeIgv ?? incluyeIgvActual, moneda: moneda ?? monedaActual, reglas: reglas ?? reglasActual });
+  return NextResponse.json({
+    nombre: nombreFinal, columnas: plan.columnas, incluyeIgv: incluyeIgv ?? incluyeIgvActual, moneda: moneda ?? monedaActual,
+    usaMesas: usaMesasColumnaExiste ? usaMesas ?? usaMesasActual : false,
+    reglas: reglas ?? reglasActual,
+  });
 }
 
 export async function DELETE(req: NextRequest, ctx: Ctx) {

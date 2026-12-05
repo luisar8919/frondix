@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Columna, TipoColumna } from "@/lib/excel-parser";
-import { ROLES, type RolColumna } from "@/lib/roles";
+import { ROLES, tipoModulo, type RolColumna } from "@/lib/roles";
 import { enviarConfirmando } from "@/lib/confirmar";
 import { MONEDAS } from "@/lib/moneda";
 
@@ -30,6 +30,7 @@ export default function EditarTabla({
   columnas,
   incluyeIgv,
   moneda,
+  usaMesas,
   onGuardado,
 }: {
   datasetId: string;
@@ -37,6 +38,7 @@ export default function EditarTabla({
   columnas: Columna[];
   incluyeIgv: boolean;
   moneda: string;
+  usaMesas: boolean;
   onGuardado: () => Promise<void>;
 }) {
   const router = useRouter();
@@ -46,6 +48,7 @@ export default function EditarTabla({
   const [filas, setFilas] = useState<Fila[]>(desdeColumnas);
   const [incluyeIgvLocal, setIncluyeIgvLocal] = useState(incluyeIgv);
   const [monedaLocal, setMonedaLocal] = useState(moneda);
+  const [usaMesasLocal, setUsaMesasLocal] = useState(usaMesas);
   // Borrador de texto crudo del input de opciones mientras se tipea (separadas por
   // coma) -- se parsea a array recién al salir del campo. Si se parseara en cada
   // tecla, una coma+espacio recién tipeada desaparecía del campo apenas se filtraban
@@ -56,6 +59,9 @@ export default function EditarTabla({
 
   const cambiar = (i: number, parche: Partial<Fila>) => setFilas((f) => f.map((x, j) => (j === i ? { ...x, ...parche } : x)));
   const hayCampoMapeado = filas.some((f) => f.rol !== "");
+  // "Usar mesas" solo tiene sentido en un módulo de Ventas (es la pestaña
+  // "Vender" de Atención) -- ni se muestra en Compras/Stock/otro tipo de módulo.
+  const esVentas = tipoModulo(columnas.map((c) => c.rol), nombre) === "ventas";
 
   async function guardar() {
     setOcupado(true);
@@ -65,6 +71,7 @@ export default function EditarTabla({
       columnas: filas.map((f) => ({ ...f, rol: f.rol || null })),
       incluyeIgv: incluyeIgvLocal,
       moneda: monedaLocal,
+      usaMesas: usaMesasLocal,
     });
     setOcupado(false);
     if (r.cancelado) return;
@@ -108,6 +115,16 @@ export default function EditarTabla({
           </select>
           <p className="ayuda">No convierte entre monedas: si combinás módulos en soles y en dólares, los totales que suman varios módulos juntos (Balance, Cuentas por cobrar/pagar, Valorización) asumen que todo es la misma moneda.</p>
         </div>
+
+        {esVentas && (
+          <div className="campo campo-check">
+            <label>
+              <input type="checkbox" checked={usaMesasLocal} onChange={(e) => setUsaMesasLocal(e.target.checked)} />{" "}
+              Atiendo mesas, sillas o turnos en paralelo (restaurante, peluquería, spa, cancha...)
+            </label>
+            <p className="ayuda">Activa la opción "Usar mesas" en la pestaña Vender de Atención -- varios carritos/clientes abiertos a la vez. Sin esto, la mayoría de negocios (bodega, tienda, delivery) no la necesita.</p>
+          </div>
+        )}
 
         <p className="suave pequeno">
           Puedes renombrar campos, cambiar qué significan, agregar campos nuevos o quitar los que no uses. Si un campo está

@@ -105,16 +105,29 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ data
   // (para poder mostrar y editar los enlaces entre tablas).
   if (desde > 0) return NextResponse.json({ records, total: count ?? 0 });
 
-  const { data: datasets, error: errorDatasets } = await supabase
+  const { data: datasetsConMesas, error: errorConMesas } = await supabase
     .from("datasets")
-    .select("id, nombre, columnas, incluye_igv, moneda, plantilla, reglas")
+    .select("id, nombre, columnas, incluye_igv, moneda, plantilla, reglas, usa_mesas")
     .order("created_at", { ascending: false });
+  // "usa_mesas" (migración 48) todavía no corrida en esta base: se sigue sin
+  // ese campo (queda undefined/false, "Usar mesas" simplemente no aparece)
+  // en vez de romper la carga de TODOS los módulos de la empresa.
+  let datasets = datasetsConMesas;
+  let errorDatasets = errorConMesas;
+  if (errorConMesas && (errorConMesas.code === "42703" || errorConMesas.code === "PGRST204")) {
+    const { data: sinMesas, error: errorSinMesas } = await supabase
+      .from("datasets")
+      .select("id, nombre, columnas, incluye_igv, moneda, plantilla, reglas")
+      .order("created_at", { ascending: false });
+    datasets = sinMesas?.map((d) => ({ ...d, usa_mesas: false })) ?? null;
+    errorDatasets = errorSinMesas;
+  }
   if (errorDatasets) return respuestaError(errorDatasets);
 
-  const dataset = datasets?.find((d) => d.id === datasetId);
+  const dataset = (datasets ?? []).find((d) => d.id === datasetId);
   if (!dataset) return NextResponse.json({ error: "Dataset no encontrado" }, { status: 404 });
 
-  return NextResponse.json({ dataset, otras: datasets.filter((d) => d.id !== datasetId), records, total: count ?? 0 });
+  return NextResponse.json({ dataset, otras: (datasets ?? []).filter((d) => d.id !== datasetId), records, total: count ?? 0 });
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ datasetId: string }> }) {

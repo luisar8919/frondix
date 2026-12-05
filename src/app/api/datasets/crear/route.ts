@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Falta empresaId" }, { status: 400 });
   }
 
-  const aCrear: { nombre: string; columnas: Columna[]; plantilla: string | null; reglas: Regla[] }[] = Array.isArray(modulos)
+  const aCrear: { nombre: string; columnas: Columna[]; plantilla: string | null; reglas: Regla[]; usaMesas: boolean }[] = Array.isArray(modulos)
     ? modulos
         .filter((m) => m && typeof m.nombre === "string" && m.nombre.trim() && Array.isArray(m.columnas) && m.columnas.length > 0)
         .map((m) => ({
@@ -90,6 +90,10 @@ export async function POST(req: NextRequest) {
           // acá solo se les asigna un id propio (nunca se confía en uno mandado
           // desde afuera) antes de guardarlas, mismo criterio que las columnas.
           reglas: Array.isArray(m.reglas) ? (m.reglas as Regla[]).map((r) => ({ ...r, id: crypto.randomUUID() })) : [],
+          // "¿Atiendes mesas/sillas/turnos en paralelo?" del onboarding (ver
+          // PREGUNTAS_POR_CATEGORIA en plantillasModulo.ts) -- solo tiene
+          // sentido para el módulo de Ventas que se está creando.
+          usaMesas: !!m.usaMesas,
         }))
     : ["compras", "ventas"].includes(tipo)
       ? [{
@@ -97,6 +101,7 @@ export async function POST(req: NextRequest) {
           columnas: tipo === "compras" ? plantillaCompras() : plantillaVentas(),
           plantilla: null,
           reglas: [],
+          usaMesas: false,
         }]
       : [];
 
@@ -123,10 +128,20 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { data: datasets, error } = await supabase
+  let { data: datasets, error } = await supabase
     .from("datasets")
-    .insert(aCrear.map((m) => ({ empresa_id: empresaId, nombre: m.nombre, columnas: m.columnas, plantilla: m.plantilla, reglas: m.reglas })))
+    .insert(aCrear.map((m) => ({ empresa_id: empresaId, nombre: m.nombre, columnas: m.columnas, plantilla: m.plantilla, reglas: m.reglas, usa_mesas: m.usaMesas })))
     .select();
+  // "usa_mesas" (migración 48) todavía no corrida: se reintenta sin esa
+  // columna en vez de impedir crear CUALQUIER módulo nuevo por esto -- la
+  // pregunta de mesas del onboarding simplemente no persiste hasta que se
+  // corra la migración.
+  if (error && (error.code === "42703" || error.code === "PGRST204")) {
+    ({ data: datasets, error } = await supabase
+      .from("datasets")
+      .insert(aCrear.map((m) => ({ empresa_id: empresaId, nombre: m.nombre, columnas: m.columnas, plantilla: m.plantilla, reglas: m.reglas })))
+      .select());
+  }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   await enlazarStockAutomatico(supabase, empresaId);

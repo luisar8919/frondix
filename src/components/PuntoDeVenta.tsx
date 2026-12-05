@@ -37,6 +37,11 @@ export default function PuntoDeVenta() {
   const [ventasDatasetId, setVentasDatasetId] = useState("");
   const [columnas, setColumnas] = useState<Columna[]>([]);
   const [incluyeIgv, setIncluyeIgv] = useState(false);
+  // "Usar mesas" solo se ofrece si el negocio lo activó (desde "Editar módulo
+  // y campos" en este mismo módulo, o respondiendo que sí en el onboarding) --
+  // la mayoría de negocios (bodega, tienda, delivery) no atiende mesas, así
+  // que el control "⚙️ Configurar mesas" ni se muestra por default más abajo.
+  const [usaMesasHabilitada, setUsaMesasHabilitada] = useState(false);
   const [productos, setProductos] = useState<string[]>([]);
   const [precios, setPrecios] = useState<Record<string, PreciosProducto>>({});
   const [codigos, setCodigos] = useState<Record<string, string>>({});
@@ -147,6 +152,8 @@ export default function PuntoDeVenta() {
     setClientePorMesa({});
     setMesas([MESA_UNICA]);
     setMesaActual(MESA_UNICA);
+    setUsarMesas(false);
+    setUsaMesasHabilitada(false);
     setAmbientes(["General"]);
     setAmbienteActual("General");
     setAmbientePorMesa({});
@@ -180,6 +187,7 @@ export default function PuntoDeVenta() {
       const cols = (body.dataset?.columnas ?? []) as Columna[];
       setColumnas(cols);
       setIncluyeIgv(!!body.dataset?.incluye_igv);
+      setUsaMesasHabilitada(!!body.dataset?.usa_mesas);
 
       const cProducto = cols.find((c) => c.rol === "producto" && c.enlace);
       if (!cProducto?.enlace) {
@@ -616,7 +624,11 @@ export default function PuntoDeVenta() {
       {/* Lo que casi no cambia en el día (si se usan mesas y cómo llamarlas)
           vivía mezclado con lo operativo de arriba -- ahora es un plegable
           aparte, cerrado por defecto, para que el encabezado no se sienta
-          saturado de controles que se tocan una vez y listo. */}
+          saturado de controles que se tocan una vez y listo.
+          Y ni siquiera se ofrece si el negocio no activó "Usar mesas" en
+          "Editar módulo y campos" -- la mayoría (bodega, tienda, delivery)
+          no atiende mesas y no debería ver esta opción por default. */}
+      {usaMesasHabilitada && (
       <details className="tarjeta plegable no-imprimir" style={{ marginBottom: 14 }}>
         <summary>⚙️ Configurar mesas</summary>
         <div className="plegable-cuerpo" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -641,6 +653,7 @@ export default function PuntoDeVenta() {
           )}
         </div>
       </details>
+      )}
 
       {usarMesas && (
         <div className="no-imprimir" style={{ marginBottom: 14 }}>

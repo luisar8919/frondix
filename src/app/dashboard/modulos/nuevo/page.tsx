@@ -12,7 +12,7 @@ import {
   CATEGORIAS_MODULOS, PLANTILLAS_EXTRA, PREGUNTAS_POR_CATEGORIA, CLAVES_ADMITEN_CREDITO,
   COLUMNA_SALDO_PENDIENTE, PREGUNTA_FIADO_VENTAS, PREGUNTA_FIADO_COMPRAS,
   COLUMNA_METODO_PAGO, PREGUNTA_METODO_PAGO, COLUMNA_FECHA_VENCIMIENTO_STOCK, PREGUNTA_FECHA_VENCIMIENTO_STOCK,
-  COLUMNAS_DELIVERY_VENTAS, PREGUNTA_DELIVERY_VENTAS, reglaExcluirCancelado,
+  COLUMNAS_DELIVERY_VENTAS, PREGUNTA_DELIVERY_VENTAS, PREGUNTA_USA_MESAS_VENTAS, reglaExcluirCancelado,
   descripcionReglaSugerida, plantillaVentas, plantillaCompras, plantillaStock,
 } from "@/lib/plantillasModulo";
 import type { Columna } from "@/lib/excel-parser";
@@ -26,7 +26,7 @@ const CATEGORIAS_CON_STOCK = new Set(["stock_local", "produccion"]);
 // Claves de seleccionLote que son preguntas genéricas (agregan una columna a
 // Ventas/Stock), no un módulo propio -- se excluyen del conteo "Crear N
 // módulo(s)" del checklist.
-const CLAVES_LOTE_NO_SON_MODULO = new Set(["fiado_ventas", "fiado_compras", "metodo_pago", "fecha_vencimiento_stock", "delivery_ventas"]);
+const CLAVES_LOTE_NO_SON_MODULO = new Set(["fiado_ventas", "fiado_compras", "metodo_pago", "fecha_vencimiento_stock", "delivery_ventas", "usa_mesas_ventas"]);
 
 // Catálogo de módulos listos para usar más allá de Ventas/Compras (ver
 // PLANTILLAS_EXTRA en lib/plantillasModulo.ts). Primero se elige el tipo de
@@ -153,7 +153,7 @@ function NuevoModuloForm() {
 
     setCreandoLote(true);
     setError(null);
-    const modulos: { nombre: string; columnas: Columna[]; plantilla: string | null; reglas?: Omit<Regla, "id">[] }[] = [];
+    const modulos: { nombre: string; columnas: Columna[]; plantilla: string | null; reglas?: Omit<Regla, "id">[]; usaMesas?: boolean }[] = [];
     if (seleccionLote.ventas) {
       const columnasVentas = [
         ...plantillaVentas(),
@@ -164,7 +164,7 @@ function NuevoModuloForm() {
       // Mismo motivo que Delivery como módulo aparte: un pedido cancelado no
       // debe sumar como ingreso real en Reportes (ver reglaExcluirCancelado).
       const reglasVentas = seleccionLote.delivery_ventas ? reglaExcluirCancelado("Cancelado") : undefined;
-      modulos.push({ nombre: "Ventas", columnas: columnasVentas, plantilla: null, reglas: reglasVentas });
+      modulos.push({ nombre: "Ventas", columnas: columnasVentas, plantilla: null, reglas: reglasVentas, usaMesas: !!seleccionLote.usa_mesas_ventas });
     }
     if (seleccionLote.compras) modulos.push({ nombre: "Compras", columnas: seleccionLote.fiado_compras ? [...plantillaCompras(), COLUMNA_SALDO_PENDIENTE] : plantillaCompras(), plantilla: null });
     if (seleccionLote.stock) {
@@ -310,6 +310,12 @@ function NuevoModuloForm() {
             <label style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0" }}>
               <input type="checkbox" checked={!!seleccionLote.delivery_ventas} onChange={(e) => setSeleccionLote((s) => ({ ...s, delivery_ventas: e.target.checked }))} style={{ marginTop: 3 }} />
               <span>{PREGUNTA_DELIVERY_VENTAS}</span>
+            </label>
+          )}
+          {!existentes?.ventas && (
+            <label style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0" }}>
+              <input type="checkbox" checked={!!seleccionLote.usa_mesas_ventas} onChange={(e) => setSeleccionLote((s) => ({ ...s, usa_mesas_ventas: e.target.checked }))} style={{ marginTop: 3 }} />
+              <span>{PREGUNTA_USA_MESAS_VENTAS}</span>
             </label>
           )}
           {(PREGUNTAS_POR_CATEGORIA[categoria.clave] ?? [])

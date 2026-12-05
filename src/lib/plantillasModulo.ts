@@ -94,6 +94,14 @@ export const COLUMNAS_DELIVERY_VENTAS: Columna[] = [
 ];
 export const PREGUNTA_DELIVERY_VENTAS = "¿Recibes pedidos por WhatsApp o haces reparto a domicilio?";
 
+// No agrega columnas: solo activa el flag "usa_mesas" del módulo de Ventas
+// (ver migración 48), que a su vez destraba el control "Usar mesas" en la
+// pestaña Vender de Atención (varios carritos/clientes en paralelo). Apagado
+// por default para cualquier negocio -- la mayoría (bodega, tienda, delivery)
+// nunca lo necesita, y mostrarlo igual confundía ("¿por qué me sale esto si
+// no soy un restaurante?").
+export const PREGUNTA_USA_MESAS_VENTAS = "¿Atiendes mesas, sillas o turnos en paralelo (restaurante, peluquería, spa, cancha)?";
+
 // Plantillas que, además de su checkbox de siempre, pueden marcarse "a
 // crédito" (agrega Saldo pendiente a ESE módulo puntual, no a Ventas/Compras)
 // -- un Set en vez de un campo nuevo en cada entrada de PLANTILLAS_EXTRA para
