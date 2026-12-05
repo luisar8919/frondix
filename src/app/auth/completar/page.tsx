@@ -98,17 +98,16 @@ function CompletarForm() {
     setPaso("canal");
   }
 
-  // Crea Ventas y Compras (mismo /api/datasets/crear de siempre, tipo fijo) y
-  // manda al selector de módulos ya filtrado por el rubro elegido -- de ahí en
-  // más, las preguntas y el catálogo de módulos/automatizaciones las hace
-  // dashboard/modulos/nuevo (ver ?categoria en ese archivo).
-  async function elegirRubro(c: (typeof CATEGORIAS_MODULOS)[number]) {
+  // Manda al selector de módulos ya filtrado por el rubro elegido -- de ahí en
+  // más, las preguntas (fiado, método de pago, delivery, mesas) y el catálogo
+  // de módulos/automatizaciones los hace dashboard/modulos/nuevo (ver
+  // ?categoria en ese archivo), que YA crea Ventas/Compras como parte del
+  // lote. Antes este paso los creaba de una, sin preguntar nada -- eso dejaba
+  // "existentes.ventas"/"existentes.compras" en true apenas se llegaba a esa
+  // pantalla, y las preguntas genéricas (gateadas por `!existentes?.ventas`)
+  // nunca se mostraban en una cuenta nueva real.
+  function elegirRubro(c: (typeof CATEGORIAS_MODULOS)[number]) {
     if (!empresaId) return;
-    setEnviando(true);
-    await Promise.all([
-      fetch("/api/datasets/crear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ empresaId, tipo: "ventas" }) }),
-      fetch("/api/datasets/crear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ empresaId, tipo: "compras" }) }),
-    ]);
     window.location.href = `/dashboard/modulos/nuevo?categoria=${c.clave}`;
   }
 

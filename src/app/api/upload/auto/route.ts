@@ -51,6 +51,23 @@ interface SeleccionGrupo {
   destinoStock?: string;
 }
 
+// Evita 2 módulos con el mismo nombre en la misma empresa (ej. el usuario ya
+// tiene "Ventas" -- creado por Frondix o por una importación anterior -- y
+// elige explícitamente "Crear un módulo nuevo" para una hoja que también se
+// llama "Ventas"): agrega "(2)", "(3)"... hasta encontrar uno libre. Se
+// consulta de nuevo en cada llamada (no se cachea la lista), así que módulos
+// creados antes en esta MISMA importación (ej. "Ventas" y después "Stock")
+// también se ven y no chocan entre sí.
+async function nombreDisponible(supabase: SupabaseClient, empresaId: string, nombreDeseado: string): Promise<string> {
+  const { data } = await supabase.from("datasets").select("nombre").eq("empresa_id", empresaId);
+  const existentes = new Set((data ?? []).map((d) => d.nombre.trim().toLowerCase()));
+  const base = nombreDeseado.trim();
+  if (!existentes.has(base.toLowerCase())) return base;
+  let n = 2;
+  while (existentes.has(`${base} (${n})`.toLowerCase())) n++;
+  return `${base} (${n})`;
+}
+
 // Crea una tabla maestra (Clientes/Proveedores) con un valor por fila, para
 // enlazar la columna de Cliente/Proveedor de Ventas/Compras a algo real en
 // vez de texto suelto -- así el registro manual puede elegir de una lista
@@ -59,10 +76,11 @@ interface SeleccionGrupo {
 async function crearTablaMaestra(
   supabase: SupabaseClient,
   empresaId: string,
-  nombre: string,
+  nombreDeseado: string,
   valores: string[]
 ): Promise<{ datasetId: string; columnaKey: string } | null> {
   if (valores.length === 0) return null;
+  const nombre = await nombreDisponible(supabase, empresaId, nombreDeseado);
   const columnas: Columna[] = [{ key: "nombre", label: "Nombre", tipo: "texto", rol: null, sospechosa: false }];
   const { data: dataset, error } = await supabase.from("datasets").insert({ empresa_id: empresaId, nombre, columnas }).select().single();
   if (error || !dataset) return null;
@@ -160,9 +178,10 @@ async function crearModuloStockSiPedido(
     { key: "producto", label: "Producto", tipo: "texto", rol: "producto", sospechosa: false, enlace: { datasetId: primero.datasetId, columnaKey: primero.columnaKey } },
     { key: "cantidad", label: "Cantidad", tipo: "numero", rol: null, sospechosa: false },
   ];
+  const nombreStock = await nombreDisponible(supabase, empresaId, "Stock");
   const { data: datasetStock, error } = await supabase
     .from("datasets")
-    .insert({ empresa_id: empresaId, nombre: "Stock", columnas: columnasStock })
+    .insert({ empresa_id: empresaId, nombre: nombreStock, columnas: columnasStock })
     .select()
     .single();
   if (error || !datasetStock) return null;
@@ -256,7 +275,7 @@ async function acoplarStock(
 async function crearModulo(
   supabase: SupabaseClient,
   empresaId: string,
-  nombre: string,
+  nombreDeseado: string,
   columnasBase: Columna[],
   filasBase: Record<string, unknown>[],
   avisos: string[]
@@ -272,6 +291,7 @@ async function crearModulo(
     filas = filasBase.map((f) => ({ ...f, fecha_carga: hoy }));
   }
 
+  const nombre = await nombreDisponible(supabase, empresaId, nombreDeseado);
   const { data: dataset, error: errorDataset } = await supabase
     .from("datasets")
     .insert({ empresa_id: empresaId, nombre, columnas })

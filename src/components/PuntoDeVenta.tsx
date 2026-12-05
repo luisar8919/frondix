@@ -42,6 +42,13 @@ export default function PuntoDeVenta() {
   // la mayoría de negocios (bodega, tienda, delivery) no atiende mesas, así
   // que el control "⚙️ Configurar mesas" ni se muestra por default más abajo.
   const [usaMesasHabilitada, setUsaMesasHabilitada] = useState(false);
+  // Comanda/Pre-cuenta (ver más abajo) solo tienen sentido para un restaurante
+  // de verdad, no para cualquier negocio con mesas (peluquería, spa, cancha) --
+  // se deriva de si la empresa tiene un módulo "Menú" (plantilla "menu", ver
+  // plantillaMenu en plantillasModulo.ts), nunca de un flag nuevo: ya es la
+  // señal estructural que distingue "vendo comida" del resto de negocios con
+  // mesas en paralelo.
+  const [esRestaurante, setEsRestaurante] = useState(false);
   const [productos, setProductos] = useState<string[]>([]);
   const [precios, setPrecios] = useState<Record<string, PreciosProducto>>({});
   const [codigos, setCodigos] = useState<Record<string, string>>({});
@@ -188,6 +195,7 @@ export default function PuntoDeVenta() {
       setColumnas(cols);
       setIncluyeIgv(!!body.dataset?.incluye_igv);
       setUsaMesasHabilitada(!!body.dataset?.usa_mesas);
+      setEsRestaurante((body.otras ?? []).some((d: { plantilla?: string | null }) => d.plantilla === "menu"));
 
       const cProducto = cols.find((c) => c.rol === "producto" && c.enlace);
       if (!cProducto?.enlace) {
@@ -991,14 +999,16 @@ export default function PuntoDeVenta() {
                 <p style={{ marginTop: 10, fontSize: 18, fontWeight: 700, textAlign: "right" }}>
                   Total: {formatearMonto(total, "PEN")}
                 </p>
-                <div style={{ display: "flex", gap: 6 }}>
-                  <button type="button" className="btn btn-secundario" style={{ flex: 1 }} onClick={() => setTicketActivo("comanda")}>
-                    🖨️ Comanda
-                  </button>
-                  <button type="button" className="btn btn-secundario" style={{ flex: 1 }} onClick={() => setTicketActivo("precuenta")}>
-                    🧾 Pre-cuenta
-                  </button>
-                </div>
+                {esRestaurante && (
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button type="button" className="btn btn-secundario" style={{ flex: 1 }} onClick={() => setTicketActivo("comanda")}>
+                      🖨️ Comanda
+                    </button>
+                    <button type="button" className="btn btn-secundario" style={{ flex: 1 }} onClick={() => setTicketActivo("precuenta")}>
+                      🧾 Pre-cuenta
+                    </button>
+                  </div>
+                )}
                 <button
                   type="button"
                   className="btn btn-primario"
