@@ -860,7 +860,12 @@ export default function PuntoDeVenta() {
 
             {carrito.map((l) => (
               <div key={l.id} style={{ borderBottom: "1px solid var(--linea)", padding: "8px 0" }}>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 52px 68px 72px auto", gap: 6, alignItems: "center" }}>
+                {/* 4 celdas reales en esta fila (cantidad, precio, total, acciones) --
+                    antes el template tenía 5 columnas ("1fr 52px 68px 72px auto") pensadas
+                    para 5 celdas, así que el auto-placement de CSS Grid corría cada celda
+                    un lugar: Cantidad terminaba en la columna ancha (1fr) y el Total
+                    (el monto a pagar de esa línea) quedaba apretado en 68px. */}
+                <div style={{ display: "grid", gridTemplateColumns: "64px 92px 1fr auto", gap: 6, alignItems: "center" }}>
                   <span className="pequeno" style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 6 }}>
                     {modoDividir && (
                       <input
@@ -894,7 +899,7 @@ export default function PuntoDeVenta() {
                     style={{ width: "100%" }}
                     aria-label={`Precio de ${l.producto}`}
                   />
-                  <strong style={{ textAlign: "right", fontSize: 14 }}>{formatearMonto(l.cantidad * l.precioUnitario, "PEN")}</strong>
+                  <strong style={{ textAlign: "right", fontSize: 16 }}>{formatearMonto(l.cantidad * l.precioUnitario, "PEN")}</strong>
                   <div style={{ display: "flex" }}>
                     <button type="button" className="btn btn-fantasma" style={{ padding: "4px 6px" }} title="Nota" onClick={() => setNotaAbierta(notaAbierta === l.id ? null : l.id)}>📝</button>
                     <button type="button" className="btn btn-fantasma" style={{ padding: "4px 6px" }} title="Quitar" onClick={() => eliminarLinea(l.id)}>🗑️</button>

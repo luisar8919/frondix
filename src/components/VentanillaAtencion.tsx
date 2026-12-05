@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import DynamicForm from "@/components/DynamicForm";
 import { normalizarTelefonoPE } from "@/lib/seguimiento";
+import { tipoModulo } from "@/lib/roles";
 import type { Columna } from "@/lib/excel-parser";
 import type { DatasetResumen } from "@/lib/enlaces";
 
@@ -83,6 +84,14 @@ export default function VentanillaAtencion() {
   const cEstado = columnas.find((c) => c.rol === "estado" && (c.opcionesFijas?.length ?? 0) > 0);
   const cNombre = columnas.find((c) => c.rol === "cliente") ?? columnas.find((c) => c.rol === "producto");
   const cTelefono = columnas.find((c) => c.rol === "telefono");
+  // Un módulo de Ventas (con Estado+Delivery) ya se registra desde la pestaña
+  // "Vender" (Punto de Venta) -- acá el formulario "Registrar nuevo" sobra, y
+  // el tablero pasa a ser SOLO de seguimiento de delivery (mover de columna =
+  // cambiar el estado de entrega, no tiene sentido para una venta sin
+  // delivery). Reservas/Alquileres/Órdenes de servicio/etc. no tienen una
+  // pantalla de "Vender" propia, así que siguen igual que siempre.
+  const esModuloDeVentas = columnas.length > 0 && tipoModulo(columnas.map((c) => c.rol)) === "ventas";
+  const registrosTablero = esModuloDeVentas ? registros.filter((r) => r.data._es_delivery === true) : registros;
 
   const etiquetasEnlace = Object.fromEntries(
     columnas
@@ -163,32 +172,41 @@ export default function VentanillaAtencion() {
 
       {!cargando && !error && datasetId && (
         <div style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "flex-start" }}>
-          <details className="tarjeta plegable" style={{ flex: "1 1 320px" }} open>
-            <summary>Registrar nuevo</summary>
-            <div className="plegable-cuerpo">
-              <DynamicForm
-                columnas={columnas}
-                opciones={opciones}
-                etiquetasEnlace={etiquetasEnlace}
-                precios={precios}
-                onSubmit={agregar}
-                textoBoton="Registrar"
-              />
-            </div>
-          </details>
+          {!esModuloDeVentas && (
+            <details className="tarjeta plegable" style={{ flex: "1 1 320px" }} open>
+              <summary>Registrar nuevo</summary>
+              <div className="plegable-cuerpo">
+                <DynamicForm
+                  columnas={columnas}
+                  opciones={opciones}
+                  etiquetasEnlace={etiquetasEnlace}
+                  precios={precios}
+                  onSubmit={agregar}
+                  textoBoton="Registrar"
+                />
+              </div>
+            </details>
+          )}
 
           {cEstado ? (
-            <TableroEstado
-              columnas={cEstado.opcionesFijas ?? []}
-              registros={registros}
-              claveEstado={cEstado.key}
-              cNombre={cNombre}
-              cTelefono={cTelefono}
-              abierto={abierto}
-              setAbierto={setAbierto}
-              cambiando={cambiando}
-              cambiarEstado={cambiarEstado}
-            />
+            <div style={{ flex: "2 1 420px" }}>
+              {esModuloDeVentas && (
+                <p className="suave pequeno" style={{ margin: "0 0 10px" }}>
+                  Solo se muestran acá las ventas pedidas por delivery. Mueve una tarjeta para actualizar su estado de entrega.
+                </p>
+              )}
+              <TableroEstado
+                columnas={cEstado.opcionesFijas ?? []}
+                registros={registrosTablero}
+                claveEstado={cEstado.key}
+                cNombre={cNombre}
+                cTelefono={cTelefono}
+                abierto={abierto}
+                setAbierto={setAbierto}
+                cambiando={cambiando}
+                cambiarEstado={cambiarEstado}
+              />
+            </div>
           ) : (
             <div className="tarjeta" style={{ flex: "2 1 420px" }}>
               <h3 style={{ marginTop: 0 }}>Recientes</h3>
