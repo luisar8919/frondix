@@ -269,6 +269,10 @@ function TableroEstado({
 
   function iniciarArrastre(e: React.PointerEvent<HTMLDivElement>, r: { id: string; data: Record<string, unknown> }, valorActual: string) {
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    // Ya se está guardando el traslado anterior de ESTE pedido -- no arrancar
+    // un arrastre nuevo hasta que el servidor confirme, para que el usuario no
+    // lo siga moviendo mientras todavía está en el aire.
+    if (cambiando === r.id) return;
     const rect = e.currentTarget.getBoundingClientRect();
     e.currentTarget.setPointerCapture(e.pointerId);
     setArrastre({ registro: r, valorActual, x: e.clientX, y: e.clientY, dx: e.clientX - rect.left, dy: e.clientY - rect.top });
@@ -314,6 +318,7 @@ function TableroEstado({
             const nombre = String(r.data[cNombre?.key ?? ""] ?? "(sin nombre)");
             const wa = cTelefono ? normalizarTelefonoPE(r.data[cTelefono.key]) : null;
             const seEstaArrastrando = arrastre?.registro.id === r.id;
+            const seEstaGuardando = cambiando === r.id;
             return (
               <div
                 key={r.id}
@@ -323,14 +328,32 @@ function TableroEstado({
                 onPointerUp={soltarArrastre}
                 onPointerCancel={() => { setArrastre(null); setColumnaSobre(null); }}
                 style={{
+                  position: "relative",
                   padding: 10,
                   marginBottom: 8,
-                  cursor: "grab",
+                  cursor: seEstaGuardando ? "wait" : "grab",
                   touchAction: "none", // si no, el dedo hace scroll de la página en vez de arrastrar
                   userSelect: "none",
-                  opacity: seEstaArrastrando ? 0.3 : 1,
+                  opacity: seEstaArrastrando ? 0.3 : seEstaGuardando ? 0.6 : 1,
                 }}
               >
+                {seEstaGuardando && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 6,
+                      background: "rgba(255,255,255,0.7)",
+                      borderRadius: "inherit",
+                    }}
+                  >
+                    <span className="spinner" />
+                    <span className="suave pequeno">Guardando...</span>
+                  </div>
+                )}
                 <strong style={{ fontSize: 14 }}>{nombre}</strong>
                 {wa && (
                   <p style={{ margin: "4px 0 0" }}>

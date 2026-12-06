@@ -349,3 +349,16 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
   .ticket-comanda.ticket-activo hr { border: none; border-top: 1px dashed #000; margin: 8px 0; }
   .ticket-comanda.ticket-activo .linea { display: flex; justify-content: space-between; font-size: 13px; margin: 2px 0; }
 }
+
+/* Mini-spinner reusable mientras se guarda algo (ej. mover un pedido entre
+   columnas en Pedidos y estados) -- un solo círculo que gira, sin librería. */
+@keyframes girar { to { transform: rotate(360deg); } }
+.spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--linea, #ddd);
+  border-top-color: var(--verde-600, #2f6b3a);
+  border-radius: 50%;
+  animation: girar 0.6s linear infinite;
+}
