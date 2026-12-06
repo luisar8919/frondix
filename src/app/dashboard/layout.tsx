@@ -5,7 +5,6 @@ import { rolEnEmpresa, rolRestringido } from "@/lib/permisos";
 import { tipoModulo } from "@/lib/roles";
 import { interfacesVisibles } from "@/lib/interfaces";
 import BarraPanel from "@/components/BarraPanel";
-import RegistrarPush from "@/components/RegistrarPush";
 import type { Columna } from "@/lib/excel-parser";
 
 // Protege todo /dashboard sin depender del middleware (que Azure Static Web Apps
@@ -82,7 +81,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <>
-      <RegistrarPush />
       <BarraPanel rol={rol} modulos={modulos} extras={extras} interfaces={interfaces} />
       <main className="contenedor panel">{children}</main>
     </>

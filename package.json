@@ -29,14 +29,6 @@
     "enviar-resumen": "node scripts/enviar-resumen-semanal.mjs"
   },
   "dependencies": {
-    "@capacitor-firebase/authentication": "^8.5.2",
-    "@capacitor-mlkit/barcode-scanning": "^8.2.2",
-    "@capacitor/android": "^8.6.0",
-    "@capacitor/app": "^8.1.2",
-    "@capacitor/core": "^8.6.0",
-    "@capacitor/push-notifications": "^8.1.3",
-    "@capacitor/splash-screen": "^8.0.2",
-    "@capacitor/status-bar": "^8.0.4",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.3",
     "firebase": "^12.19.0",
@@ -48,8 +40,6 @@
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
-    "@capacitor/assets": "^3.0.5",
-    "@capacitor/cli": "^8.5.3",
     "@types/node": "^20.14.0",
     "@types/nodemailer": "^8.0.2",
     "@types/react": "^18.3.0",

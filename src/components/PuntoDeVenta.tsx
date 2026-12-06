@@ -3,8 +3,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Columna } from "@/lib/excel-parser";
 import { formatearMonto } from "@/lib/moneda";
-import { Capacitor } from "@capacitor/core";
-import { BarcodeScanner } from "@capacitor-mlkit/barcode-scanning";
 
 interface LineaCarrito {
   id: string;
@@ -51,12 +49,10 @@ export default function PuntoDeVenta() {
   const [esRestaurante, setEsRestaurante] = useState(false);
   const [productos, setProductos] = useState<string[]>([]);
   const [precios, setPrecios] = useState<Record<string, PreciosProducto>>({});
-  const [codigos, setCodigos] = useState<Record<string, string>>({});
   // Vacío = el Stock enlazado no tiene columna "cantidad" (o no es un Stock de
   // verdad) -- en ese caso nunca se desactiva nada, igual que antes.
   const [cantidades, setCantidades] = useState<Record<string, number>>({});
   const [cargando, setCargando] = useState(false);
-  const [escaneando, setEscaneando] = useState(false);
   const [error, setError] = useState("");
   const [usarMesas, setUsarMesas] = useState(false);
   // Qué palabra usar para una sesión en paralelo -- "Mesa" sirve para
@@ -103,8 +99,8 @@ export default function PuntoDeVenta() {
   const [ambientePorMesa, setAmbientePorMesa] = useState<Record<string, string>>({});
   const [dividirEntre, setDividirEntre] = useState(1);
   // null = botón "+ Nuevo ambiente" normal; string = mostrando el input para
-  // escribir el nombre (window.prompt() no es confiable en el WebView nativo
-  // de Capacitor, así que esto va inline en vez de un prompt del navegador).
+  // escribir el nombre (window.prompt() no es confiable en varios navegadores
+  // móviles, así que esto va inline en vez de un prompt del navegador).
   const [nuevoAmbiente, setNuevoAmbiente] = useState<string | null>(null);
   // Lista de precios a usar para los PRÓXIMOS productos que se agreguen al
   // carrito (no reprecia lo que ya está adentro -- cambiarla a mitad de venta
@@ -208,7 +204,6 @@ export default function PuntoDeVenta() {
       const bodyValores = await resValores.json();
       setProductos(bodyValores.valores ?? []);
       setPrecios(bodyValores.precios ?? {});
-      setCodigos(bodyValores.codigos ?? {});
       setCantidades(bodyValores.cantidades ?? {});
       setCargando(false);
     })();
@@ -418,34 +413,6 @@ export default function PuntoDeVenta() {
   // haya o no división de cuenta.
   const totalDe = (lineas: LineaCarrito[]) => lineas.reduce((s, l) => s + l.cantidad * l.precioUnitario, 0) * factorDescuento;
 
-  // Escanea un código de barras (requiere que Stock tenga una columna con rol
-  // "codigo", ver el mapa `codigos` armado en /api/records/[datasetId]/valores)
-  // y suma el producto encontrado al carrito, igual que tocar su cuadrado.
-  async function escanear() {
-    setEscaneando(true);
-    setMensaje(null);
-    try {
-      const permiso = await BarcodeScanner.checkPermissions();
-      if (permiso.camera !== "granted") {
-        const pedido = await BarcodeScanner.requestPermissions();
-        if (pedido.camera !== "granted") return;
-      }
-      const { barcodes } = await BarcodeScanner.scan();
-      const codigo = barcodes[0]?.rawValue?.trim();
-      if (!codigo) return;
-      const producto = codigos[codigo];
-      if (!producto) {
-        setMensaje({ tipo: "error", texto: `No encontré ningún producto con el código "${codigo}" en Stock.` });
-        return;
-      }
-      agregarAlCarrito(producto);
-    } catch {
-      // el usuario cerró la cámara o no hay una disponible -- no es un error que avisar
-    } finally {
-      setEscaneando(false);
-    }
-  }
-
   // Autocompleta el nombre del cliente a partir de su DNI/RUC (apis.net.pe,
   // ver /api/documento/consultar) -- no es obligatorio usarlo, el cajero
   // puede escribir el nombre a mano si prefiere o si la consulta falla.
@@ -626,11 +593,6 @@ export default function PuntoDeVenta() {
               <option value="minorista">Minorista</option>
             </select>
           </label>
-          {Capacitor.isNativePlatform() && Object.keys(codigos).length > 0 && (
-            <button type="button" className="btn btn-secundario" onClick={escanear} disabled={escaneando}>
-              {escaneando ? "Abriendo cámara..." : "📷 Escanear código"}
-            </button>
-          )}
         </div>
       </div>
 

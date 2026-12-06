@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { crearClienteServidor } from "@/lib/supabase/server";
 
-// Guarda el token de FCM del dispositivo actual -- se llama desde la app
-// (solo corre dentro del WebView nativo, ver componente RegistrarPush) justo
-// después de que Capacitor confirma el registro en Firebase.
+// Guarda el token de FCM del dispositivo actual -- endpoint genérico para que
+// cualquier cliente (la app nativa Android, u otro futuro) registre su token
+// después de confirmarlo contra Firebase. El cron de seguimiento (ver
+// seguimiento-push.yml) usa estos tokens para avisar por push.
 export async function POST(req: NextRequest) {
   const supabase = await crearClienteServidor();
   const { data: { user } } = await supabase.auth.getUser();
