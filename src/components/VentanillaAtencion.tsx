@@ -227,11 +227,10 @@ export default function VentanillaAtencion() {
 // Tablero por Estado (una columna por cada valor fijo, como el Pipeline de
 // Clientes en Seguimiento, pero aplicado a los registros de ESTE módulo) --
 // reemplaza la lista plana de "Recientes": de un vistazo se ve cuánto hay en
-// cada paso, no solo el último que se tocó. Mover de columna reusa el mismo
-// botón "Cambiar estado" + lista de opciones que ya existía, no arrastre
-// (los botones ya alcanzan para esto, sin sumar una librería ni Pointer
-// Events nuevos -- ver Pipeline.tsx, que sí los necesita por ser 1 sola
-// lista continua en vez de columnas fijas pequeñas).
+// cada paso, no solo el último que se tocó. Mover de columna: arrastre con
+// Pointer Events (mouse Y dedo, misma API nativa para los dos -- ver
+// Pipeline.tsx, mismo mecanismo) además del botón "Mover a..." de siempre
+// (se deja como alternativa para quien prefiera no arrastrar).
 function TableroEstado({
   columnas,
   registros,
@@ -263,17 +262,75 @@ function TableroEstado({
     ...(sinColumna.length > 0 ? [{ valor: "(Sin estado)", lista: sinColumna }] : []),
   ];
 
+  // x/y es la posición actual del dedo/cursor; dx/dy el punto donde lo agarró
+  // dentro de la tarjeta, para que no "salte" al centro al empezar a arrastrar.
+  const [arrastre, setArrastre] = useState<{ registro: { id: string; data: Record<string, unknown> }; valorActual: string; x: number; y: number; dx: number; dy: number } | null>(null);
+  const [columnaSobre, setColumnaSobre] = useState<string | null>(null);
+
+  function iniciarArrastre(e: React.PointerEvent<HTMLDivElement>, r: { id: string; data: Record<string, unknown> }, valorActual: string) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setArrastre({ registro: r, valorActual, x: e.clientX, y: e.clientY, dx: e.clientX - rect.left, dy: e.clientY - rect.top });
+  }
+
+  function columnaBajoPuntero(x: number, y: number): string | null {
+    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-columna]");
+    return el?.dataset.columna ?? null;
+  }
+
+  function moverArrastre(e: React.PointerEvent<HTMLDivElement>) {
+    if (!arrastre) return;
+    setArrastre((a) => a && { ...a, x: e.clientX, y: e.clientY });
+    setColumnaSobre(columnaBajoPuntero(e.clientX, e.clientY));
+  }
+
+  function soltarArrastre(e: React.PointerEvent<HTMLDivElement>) {
+    if (!arrastre) return;
+    const destino = columnaBajoPuntero(e.clientX, e.clientY);
+    const { registro, valorActual } = arrastre;
+    setArrastre(null);
+    setColumnaSobre(null);
+    if (destino && destino !== valorActual && destino !== "(Sin estado)") cambiarEstado(registro.id, destino);
+  }
+
   return (
     <div style={{ flex: "2 1 420px", display: "grid", gridTemplateColumns: `repeat(${grupos.length}, minmax(200px, 1fr))`, gap: 10, overflowX: "auto" }}>
       {grupos.map((g) => (
-        <div key={g.valor} className="tarjeta" style={{ padding: 12 }}>
+        <div
+          key={g.valor}
+          data-columna={g.valor}
+          className="tarjeta"
+          style={{
+            padding: 12,
+            outline: columnaSobre === g.valor ? "2px solid var(--verde-500)" : undefined,
+            outlineOffset: -2,
+            transition: "outline-color 0.1s",
+          }}
+        >
           <h3 style={{ margin: "0 0 10px", fontSize: 15 }}>{g.valor} ({g.lista.length})</h3>
           {g.lista.length === 0 && <p className="suave pequeno">Vacío.</p>}
           {g.lista.map((r) => {
             const nombre = String(r.data[cNombre?.key ?? ""] ?? "(sin nombre)");
             const wa = cTelefono ? normalizarTelefonoPE(r.data[cTelefono.key]) : null;
+            const seEstaArrastrando = arrastre?.registro.id === r.id;
             return (
-              <div key={r.id} className="tarjeta" style={{ padding: 10, marginBottom: 8 }}>
+              <div
+                key={r.id}
+                className="tarjeta"
+                onPointerDown={(e) => iniciarArrastre(e, r, g.valor)}
+                onPointerMove={moverArrastre}
+                onPointerUp={soltarArrastre}
+                onPointerCancel={() => { setArrastre(null); setColumnaSobre(null); }}
+                style={{
+                  padding: 10,
+                  marginBottom: 8,
+                  cursor: "grab",
+                  touchAction: "none", // si no, el dedo hace scroll de la página en vez de arrastrar
+                  userSelect: "none",
+                  opacity: seEstaArrastrando ? 0.3 : 1,
+                }}
+              >
                 <strong style={{ fontSize: 14 }}>{nombre}</strong>
                 {wa && (
                   <p style={{ margin: "4px 0 0" }}>
@@ -313,6 +370,25 @@ function TableroEstado({
           })}
         </div>
       ))}
+
+      {arrastre && (
+        <div
+          className="tarjeta"
+          style={{
+            position: "fixed",
+            top: arrastre.y - arrastre.dy,
+            left: arrastre.x - arrastre.dx,
+            width: 200,
+            padding: 10,
+            pointerEvents: "none",
+            zIndex: 1000,
+            boxShadow: "var(--sombra)",
+            opacity: 0.95,
+          }}
+        >
+          <strong style={{ fontSize: 14 }}>{String(arrastre.registro.data[cNombre?.key ?? ""] ?? "(sin nombre)")}</strong>
+        </div>
+      )}
     </div>
   );
 }
