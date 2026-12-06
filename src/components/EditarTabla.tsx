@@ -86,7 +86,14 @@ export default function EditarTabla({
     setOcupado(true);
     setMensaje(null);
     const r = await enviarConfirmando(`/api/datasets/${datasetId}`, "DELETE");
-    if (r.ok) return router.push("/dashboard");
+    if (r.ok) {
+      // Mismo motivo que upload/page.tsx: la barra (desplegable "Módulos") la
+      // calcula el layout del servidor y Next.js no la vuelve a correr en una
+      // navegación de cliente -- sin esto, el módulo borrado seguía apareciendo
+      // ahí hasta recargar la página a mano.
+      router.refresh();
+      return router.push("/dashboard");
+    }
     setOcupado(false);
     if (!r.cancelado) setMensaje({ tipo: "error", texto: r.body.error ?? "No se pudo eliminar el módulo" });
   }
