@@ -243,6 +243,10 @@ export default function PuntoDeVenta() {
   const cCliente = useMemo(() => columnas.find((c) => c.rol === "cliente"), [columnas]);
   const cCantidad = useMemo(() => columnas.find((c) => c.rol === "cantidad"), [columnas]);
   const cFecha = useMemo(() => columnas.find((c) => c.rol === "fecha" && c.tipo === "fecha"), [columnas]);
+  // Mismo campo que arma el tablero de "Pedidos y estados" (VentanillaAtencion) --
+  // una venta con delivery nace ahí mismo, nunca "sin estado": arranca en el
+  // primer paso real (Pendiente) en vez de quedar afuera de las 4 columnas.
+  const cEstado = useMemo(() => columnas.find((c) => c.rol === "estado" && (c.opcionesFijas?.length ?? 0) > 0), [columnas]);
 
   function precioDe(producto: string): number {
     const p = precios[producto];
@@ -544,6 +548,7 @@ export default function PuntoDeVenta() {
       if (esDelivery) {
         datos._es_delivery = true;
         datos._delivery_direccion = deliveryDireccion.trim();
+        if (cEstado) datos[cEstado.key] = cEstado.opcionesFijas?.includes("Pendiente") ? "Pendiente" : cEstado.opcionesFijas?.[0];
       }
 
       const res = await fetch(`/api/records/${ventasDatasetId}`, {
