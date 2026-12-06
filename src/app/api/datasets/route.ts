@@ -44,7 +44,16 @@ export async function GET(req: NextRequest) {
     return tipoModulo(columnas.map((c) => c.rol), d.nombre) === tipoParam;
   });
 
+  // "tipo" acá sirve para que la app nativa decida a qué pantalla enrutar un
+  // módulo (Ventas real -> Punto de Venta/Pedidos y estados nativos, el
+  // resto -> la tabla genérica) sin tener que pedir las columnas aparte para
+  // cada tarjeta -- misma regla tipoModulo que ya se usa arriba para filtrar.
   return NextResponse.json({
-    datasets: filtrados.map((d) => ({ id: d.id, nombre: d.nombre, createdAt: d.created_at })),
+    datasets: filtrados.map((d) => ({
+      id: d.id,
+      nombre: d.nombre,
+      createdAt: d.created_at,
+      tipo: tipoModulo((d.columnas as Columna[]).map((c) => c.rol), d.nombre),
+    })),
   });
 }
