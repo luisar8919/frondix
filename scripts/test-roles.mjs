@@ -82,6 +82,30 @@ assert.strictEqual(catalogo.monto, "monto");
 assert.strictEqual(admiteNegativos("precio_mayorista"), false);
 assert.strictEqual(admiteNegativos("descuento"), false);
 
+// Bug real visto en vivo (Ferretería): una hoja de Stock con columna "Precio"
+// (lo que cuesta un producto, no una venta) ya NO debe caer en "monto" --
+// cae en el rol "precio" propio, y sin "cliente" tipoModulo() da "otro",
+// no "ventas" (antes exigía un Cliente que ese Excel nunca tuvo).
+const stockConPrecio = sugerirRoles([
+  { key: "producto", label: "Producto", tipo: "texto" },
+  { key: "precio", label: "Precio", tipo: "numero" },
+  { key: "stock", label: "Stock", tipo: "numero" },
+]);
+assert.strictEqual(stockConPrecio.precio, "precio", "'Precio' bare no debe caer en monto genérico");
+assert.strictEqual(
+  tipoModulo(Object.values(stockConPrecio)),
+  "otro",
+  "Producto+Precio+Stock (sin Cliente) no debe clasificarse como Ventas"
+);
+// Una Venta real con "Cliente" sigue clasificando bien aunque use "Precio"
+// como nombre de columna (el Cliente ya es señal suficiente de que es venta).
+const ventaConPrecio = sugerirRoles([
+  { key: "cliente", label: "Cliente", tipo: "texto" },
+  { key: "producto", label: "Producto", tipo: "texto" },
+  { key: "precio", label: "Precio", tipo: "numero" },
+]);
+assert.strictEqual(tipoModulo(Object.values(ventaConPrecio)), "ventas");
+
 // Compras: "proveedor" se reconoce, y no se cruza con cliente aunque ambos
 // patrones incluyan "nombre" (proveedor va primero en las reglas)
 const compras = sugerirRoles([

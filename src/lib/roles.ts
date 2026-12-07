@@ -59,12 +59,18 @@ const REGLAS: { rol: RolColumna; patron: RegExp; tipo?: string }[] = [
   { rol: "unidad_medida", patron: /unidad.*medida|unid\.?\s*med/, tipo: "texto" },
   { rol: "cantidad", patron: /^cant(idad)?\.?$|unidades|^qty$|^unid\.?$/, tipo: "numero" },
   { rol: "saldo_pendiente", patron: /saldo|pendiente|por.?cobrar|deuda/, tipo: "numero" },
-  // mayorista/minorista/descuento van antes que "monto" porque su patrón
-  // incluye "precio" -- "Precio mayorista" caería en monto genérico si no.
+  // mayorista/minorista/descuento/precio van antes que "monto" porque su
+  // patrón incluye "precio" -- "Precio mayorista" caería en monto genérico
+  // si no. "precio" (bare) SE SACÓ del patrón de "monto": un "Precio" en una
+  // hoja de inventario (lo que cuesta un producto, ver rol "precio" arriba)
+  // no es lo mismo que un "Monto"/"Venta"/"Importe" real -- confundirlos
+  // hacía que un Excel de Stock (ej. Ferretería con columna "Precio") se
+  // clasificara como Ventas y exigiera un "Cliente" que nunca tuvo.
   { rol: "precio_mayorista", patron: /mayorista/, tipo: "numero" },
   { rol: "precio_minorista", patron: /minorista/, tipo: "numero" },
   { rol: "descuento", patron: /descuento/, tipo: "numero" },
-  { rol: "monto", patron: /monto|venta|importe|total|precio|ingreso|entrada/, tipo: "numero" },
+  { rol: "precio", patron: /precio/, tipo: "numero" },
+  { rol: "monto", patron: /monto|venta|importe|total|ingreso|entrada/, tipo: "numero" },
   { rol: "costo", patron: /costo|gasto|egreso/, tipo: "numero" },
   { rol: "codigo", patron: /\bsku\b|codigo/, tipo: "texto" },
   { rol: "categoria", patron: /categoria|rubro/, tipo: "texto" },

@@ -84,4 +84,26 @@ assert.strictEqual(r6.filas[3].fecha, "2026-09-09", "mes en palabras, abreviado"
 assert.strictEqual(r6.filas[4].fecha, "2026-09-20", "Date real de Excel tambien se estandariza al mismo formato");
 assert.strictEqual(r6.filas[5].fecha, "no es una fecha", "lo no interpretable se deja tal cual, no se inventa");
 
+// --- 7. columna "Estado" (ej. Delivery): se auto-marca opcionesFijas con los
+// valores que el propio Excel ya trae, sin que el usuario tenga que hacerlo
+// a mano desde "Editar tabla y campos" -- antes de este fix, el tablero de
+// "Pedidos y estados" nunca se activaba solo al importar. ---
+const r7 = parsearExcel(libro([
+  ["Cliente", "Estado"],
+  ["Ana", "Pendiente"],
+  ["Luis", "Entregado"],
+  ["Carla", "En camino"],
+  ["Pedro", "Pendiente"],
+]));
+const colEstado = r7.columnas.find((c) => c.key === "estado");
+assert.strictEqual(colEstado.rol, "estado");
+assert.deepStrictEqual(colEstado.opcionesFijas, ["Pendiente", "Entregado", "En camino"], "opciones en orden de 1a aparicion, sin repetir");
+
+// Más de 10 valores distintos: probablemente texto libre, no una lista
+// cerrada de verdad -- no se marca nada (el usuario decide a mano).
+const filasEstadoLibre = [["Cliente", "Estado"]];
+for (let i = 0; i < 12; i++) filasEstadoLibre.push([`Cliente ${i}`, `Estado distinto ${i}`]);
+const r7b = parsearExcel(libro(filasEstadoLibre));
+assert.strictEqual(r7b.columnas.find((c) => c.key === "estado").opcionesFijas, undefined, "demasiados valores distintos, no se marca como lista cerrada");
+
 console.log("OK: test-excel-parser (todas las aserciones pasaron)");

@@ -302,13 +302,35 @@ function parsearHojaDeWorkbook(
 
   const roles = sugerirRoles(columnas);
 
+  // Si una columna quedó detectada como "estado" (Pendiente/Entregado/...),
+  // se intenta marcar sola la lista cerrada de valores (opcionesFijas) con lo
+  // que el propio Excel ya trae -- sin esto, el tablero de "Pedidos y
+  // estados" (ver esInterfazAtencion en roles.ts) nunca se activaba solo al
+  // importar, aunque la columna ya tuviera exactamente esos valores: había
+  // que entrar a "Editar tabla y campos" y marcarla a mano. Tope de 10
+  // valores distintos: pasado eso, probablemente no es una lista cerrada de
+  // verdad (texto libre), y se deja sin marcar para que el usuario decida.
+  const OPCIONES_ESTADO_MAX = 10;
+  function opcionesFijasDetectadas(idxOriginal: number): string[] | undefined {
+    const distintos: string[] = [];
+    for (const fila of filasDatos) {
+      const v = fila[idxOriginal];
+      if (v === null || v === undefined) continue;
+      const texto = String(v).trim();
+      if (texto && !distintos.includes(texto)) distintos.push(texto);
+      if (distintos.length > OPCIONES_ESTADO_MAX) return undefined;
+    }
+    return distintos.length > 0 ? distintos : undefined;
+  }
+
   return {
-    columnas: columnas.map(({ key, label, tipo, sospechosa }) => ({
+    columnas: columnas.map(({ key, label, tipo, sospechosa, idxOriginal }) => ({
       key,
       label,
       tipo,
       sospechosa,
       rol: roles[key] ?? null,
+      ...(roles[key] === "estado" && tipo === "texto" ? { opcionesFijas: opcionesFijasDetectadas(idxOriginal) } : {}),
     })),
     filas,
     sinEncabezado,
