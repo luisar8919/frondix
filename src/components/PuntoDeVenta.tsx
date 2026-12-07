@@ -52,6 +52,11 @@ export default function PuntoDeVenta() {
   // Vacío = el Stock enlazado no tiene columna "cantidad" (o no es un Stock de
   // verdad) -- en ese caso nunca se desactiva nada, igual que antes.
   const [cantidades, setCantidades] = useState<Record<string, number>>({});
+  // Solo trae una entrada por producto que SÍ tiene una receta de insumos
+  // cargada (Menú/servicio enlazado a Stock de insumos, ver /valores) --
+  // true = alcanza el Stock real para esos insumos, false = no alcanza.
+  // Un producto ausente de este mapa no tiene receta (no requiere insumos).
+  const [insumosOk, setInsumosOk] = useState<Record<string, boolean>>({});
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
   const [usarMesas, setUsarMesas] = useState(false);
@@ -205,6 +210,7 @@ export default function PuntoDeVenta() {
       setProductos(bodyValores.valores ?? []);
       setPrecios(bodyValores.precios ?? {});
       setCantidades(bodyValores.cantidades ?? {});
+      setInsumosOk(bodyValores.insumosOk ?? {});
       setCargando(false);
     })();
   }, [ventasDatasetId]);
@@ -237,6 +243,14 @@ export default function PuntoDeVenta() {
   const cProductoCol = useMemo(() => columnas.find((c) => c.rol === "producto"), [columnas]);
   const cCliente = useMemo(() => columnas.find((c) => c.rol === "cliente"), [columnas]);
   const cCantidad = useMemo(() => columnas.find((c) => c.rol === "cantidad"), [columnas]);
+  // Un Estado (Pendiente/En proceso/Entregado...) es la señal de que este
+  // módulo es de SERVICIOS (consulta, corte, reserva, alquiler...) y no de
+  // retail real -- el Stock que se le crea solo registra el NOMBRE del
+  // servicio con 0 unidades fijas, nunca inventario de verdad, así que acá
+  // "sin stock" no debe bloquear la venta. Un negocio de retail real (sin
+  // Estado) SÍ debe seguir bloqueado en 0: vender algo que no tiene es un
+  // error real, no un falso positivo.
+  const esServicios = useMemo(() => columnas.some((c) => c.rol === "estado"), [columnas]);
   const cFecha = useMemo(() => columnas.find((c) => c.rol === "fecha" && c.tipo === "fecha"), [columnas]);
   // Mismo campo que arma el tablero de "Pedidos y estados" (VentanillaAtencion) --
   // una venta con delivery nace ahí mismo, nunca "sin estado": arranca en el
@@ -355,8 +369,25 @@ export default function PuntoDeVenta() {
     return (cantidades[producto] ?? Infinity) <= 0;
   }
 
+  // Si el producto tiene una receta de insumos cargada (ver insumosOk,
+  // arriba) y esos insumos no alcanzan en el Stock real, bloquea SIEMPRE --
+  // sin receta, no hay nada que chequear (nunca bloquea por este motivo).
+  function faltanInsumos(producto: string): boolean {
+    return insumosOk[producto] === false;
+  }
+
+  // Bloqueo real de venta: retail físico real (sin Estado) en 0 sigue
+  // bloqueado como siempre -- vender lo que no tenés es un error de negocio.
+  // Un servicio SIN insumos (el caso típico) nunca se bloquea por "stock" (el
+  // 0 ahí es solo un nombre de Stock auto-creado, nunca inventario real).
+  // Un servicio CON insumos cargados sí se bloquea, pero solo si esos
+  // insumos de verdad faltan en el Stock real -- si alcanzan, se vende igual.
+  function bloqueadoParaVender(producto: string): boolean {
+    return (sinStock(producto) && !esServicios) || faltanInsumos(producto);
+  }
+
   function agregarAlCarrito(producto: string) {
-    if (sinStock(producto)) return;
+    if (bloqueadoParaVender(producto)) return;
     actualizarCarritoActual((c) => {
       // Dedup solo con líneas SIN nota (un toque rápido en la grilla suma
       // cantidad a lo ya cargado) -- una línea con nota propia (ej. "sin
@@ -736,33 +767,53 @@ export default function PuntoDeVenta() {
           <div style={{ flex: "2 1 400px", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 10 }}>
             {productos.length === 0 && <p className="suave">El Stock enlazado todavía no tiene productos cargados.</p>}
             {productos.map((p) => {
-              const agotado = sinStock(p);
+              // 3 casos, en este orden:
+              // 1) Servicio sin receta de insumos -- "sin stock" es solo un
+              //    aviso (el 0 del Stock auto-creado nunca fue inventario
+              //    real), se puede vender igual.
+              // 2) Servicio CON receta, insumos alcanzan en el Stock real --
+              //    tampoco bloquea.
+              // 3) Servicio CON receta, insumos NO alcanzan -- bloquea.
+              // Retail real (sin Estado, sin receta): "sin stock" SIGUE
+              // bloqueando -- vender algo que no tenés es un error real.
+              const sinInsumos = faltanInsumos(p);
+              const agotado = sinStock(p) || sinInsumos;
+              const bloqueado = bloqueadoParaVender(p);
+              const avisoTexto = sinInsumos ? " ⚠ faltan insumos" : agotado ? " ⚠ sin stock" : "";
               return (
                 <button
                   key={p}
                   type="button"
-                  disabled={agotado}
                   onClick={() => agregarAlCarrito(p)}
-                  title={agotado ? "Sin stock" : undefined}
+                  disabled={bloqueado}
+                  title={
+                    bloqueado
+                      ? sinInsumos
+                        ? "No alcanzan los insumos en el Stock real -- repón el Stock para poder venderlo"
+                        : "Sin stock -- registra una compra o ajusta el Stock para poder venderlo"
+                      : agotado
+                        ? "Sin stock registrado -- se puede vender igual"
+                        : undefined
+                  }
                   style={{
-                    background: agotado ? "var(--fondo-200, #e5e5e5)" : "var(--verde-600)",
-                    color: agotado ? "var(--texto-suave, #888)" : "#fff",
-                    border: "none",
+                    background: bloqueado ? "#d8d8d8" : "var(--verde-600)",
+                    color: bloqueado ? "#777" : "#fff",
+                    border: agotado && !bloqueado ? "2px solid #f0ad4e" : "none",
                     borderRadius: 10,
                     padding: "16px 8px",
                     minHeight: 90,
                     display: "flex",
                     flexDirection: "column",
                     justifyContent: "space-between",
-                    cursor: agotado ? "not-allowed" : "pointer",
-                    opacity: agotado ? 0.6 : 1,
+                    cursor: bloqueado ? "not-allowed" : "pointer",
                     fontWeight: 700,
                     textAlign: "left",
                   }}
                 >
                   <span style={{ fontSize: 14, lineHeight: 1.25 }}>{p}</span>
                   <span style={{ fontSize: 13, opacity: 0.9 }}>
-                    {agotado ? "Sin stock" : precioDe(p) > 0 ? formatearMonto(precioDe(p), "PEN") : ""}
+                    {precioDe(p) > 0 ? formatearMonto(precioDe(p), "PEN") : ""}
+                    {avisoTexto}
                   </span>
                 </button>
               );

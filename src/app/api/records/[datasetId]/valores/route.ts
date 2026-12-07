@@ -5,7 +5,7 @@ import { rolRestringido, rolEnEmpresa } from "@/lib/permisos";
 import { claveValida } from "@/lib/enlaces";
 import { tipoModulo } from "@/lib/roles";
 import type { Columna } from "@/lib/excel-parser";
-import { esStock } from "@/lib/stock";
+import { esStock, esMenu, insumosAlcanzan } from "@/lib/stock";
 import { leerTodasLasFilas } from "@/lib/paginacion";
 
 // Valores distintos de una columna: sirven de lista de opciones para las columnas
@@ -51,13 +51,22 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ data
   // lo usa para apagar los que ya no tienen stock, en vez de dejarlos
   // tocables como si quedara.
   const esStockDataset = esStock(dsColumnas);
+  // Si el dataset enlazado es un Menú (rol "producto" + rol "composicion",
+  // ver esMenu en stock.ts -- ej. un masaje con "Líquido de masajes:1" como
+  // receta), cada producto puede tener insumos propios que SÍ son inventario
+  // real en otro módulo de Stock. "cantidad" no existe en un Menú (por eso
+  // esStockDataset es false acá), así que el aviso/bloqueo de la grilla
+  // depende en cambio de si esos insumos alcanzan -- ver más abajo.
+  const cComposicion = dsColumnas.find((c) => c.rol === "composicion");
+  const esMenuDataset = esMenu(dsColumnas);
 
   const distintos = new Set<string>();
   const precios: Record<string, { general?: number; mayorista?: number; minorista?: number }> = {};
   const codigos: Record<string, string> = {};
   const cantidades: Record<string, number> = {};
+  const composiciones: Record<string, string> = {};
 
-  const seleccionCompleta = hayPrecios || hayCodigo || esStockDataset;
+  const seleccionCompleta = hayPrecios || hayCodigo || esStockDataset || esMenuDataset;
   let filas: ({ data: Record<string, unknown> } | { v: string | null })[];
   try {
     // Bug real encontrado probando el Punto de Venta: sin este filtro, un
@@ -89,6 +98,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ data
         const n = Number(fila.data.cantidad);
         if (Number.isFinite(n)) cantidades[v] = n;
       }
+      if (cComposicion) {
+        const receta = String(fila.data[cComposicion.key] ?? "").trim();
+        if (receta) composiciones[v] = receta;
+      }
     }
   } else {
     for (const fila of filas as { v: string | null }[]) {
@@ -97,5 +110,34 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ data
     }
   }
 
-  return NextResponse.json({ valores: [...distintos].sort((a, b) => a.localeCompare(b, "es")), precios, codigos, cantidades });
+  // Por cada producto del Menú con receta, ¿alcanza el Stock real de la
+  // empresa para sus insumos? Mismo criterio que dispatchDescontarInsumosMenu
+  // (stock.ts): el PRIMER dataset de la empresa que "parece" Stock real.
+  // Solo se calcula si hay al menos una receta -- la mayoría de productos de
+  // un Menú/servicio no tienen insumos cargados (opcional por ítem).
+  const insumosOk: Record<string, boolean> = {};
+  if (ds && Object.keys(composiciones).length > 0) {
+    const { data: datasets } = await supabase.from("datasets").select("id, columnas").eq("empresa_id", ds.empresa_id);
+    const stockReal = (datasets ?? []).find((d) => esStock(d.columnas as Columna[]));
+    const cProductoStock = stockReal ? (stockReal.columnas as Columna[]).find((c) => c.rol === "producto") : undefined;
+    let cantidadesInsumos: Record<string, number> = {};
+    if (stockReal && cProductoStock) {
+      const filasStock = await leerTodasLasFilas((desde, hasta) =>
+        supabase.from("records").select("data").eq("dataset_id", stockReal.id).is("eliminado_en", null).order("id").range(desde, hasta)
+      ) as { data: Record<string, unknown> }[];
+      for (const fila of filasStock) {
+        const nombre = String(fila.data[cProductoStock.key] ?? "").trim();
+        const n = Number(fila.data.cantidad);
+        if (nombre && Number.isFinite(n)) cantidadesInsumos[nombre] = n;
+      }
+    }
+    for (const [producto, receta] of Object.entries(composiciones)) {
+      // Sin Stock real configurado todavía: no se puede confirmar que alcanza,
+      // pero tampoco hay forma de saber que falta -- no bloquea (mismo
+      // criterio "mejor esfuerzo" que el resto de este módulo).
+      insumosOk[producto] = !stockReal || insumosAlcanzan(receta, cantidadesInsumos);
+    }
+  }
+
+  return NextResponse.json({ valores: [...distintos].sort((a, b) => a.localeCompare(b, "es")), precios, codigos, cantidades, insumosOk });
 }

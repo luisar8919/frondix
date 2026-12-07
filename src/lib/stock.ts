@@ -97,6 +97,15 @@ export function parsearReceta(texto: string): { nombre: string; cantidad: number
     .filter((i) => i.nombre && Number.isFinite(i.cantidad) && i.cantidad > 0);
 }
 
+// ¿Alcanza el Stock real para 1 unidad de esta receta? `cantidadesInsumos` es
+// nombre de insumo -> cantidad disponible (0 si no está en el mapa). Usada
+// por el Punto de Venta (vía /api/records/[id]/valores) para bloquear un
+// producto de Menú/servicio solo cuando sus insumos de verdad faltan -- un
+// producto sin receta nunca llama a esto (no requiere insumos, nunca bloquea).
+export function insumosAlcanzan(receta: string, cantidadesInsumos: Record<string, number>): boolean {
+  return parsearReceta(receta).every((i) => (cantidadesInsumos[i.nombre] ?? 0) >= i.cantidad);
+}
+
 // Deja registro del movimiento en el Kardex (movimientos_stock) -- "mejor
 // esfuerzo" como el resto de este archivo: si la tabla no existe todavía
 // (falta correr la migración 16) o falla por lo que sea, no debe tumbar el

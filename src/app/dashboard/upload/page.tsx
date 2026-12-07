@@ -58,11 +58,14 @@ interface ModuloExistente {
   nombre: string;
 }
 
-// Con una sola coincidencia estructural, se preselecciona "cargar ahí" de una
-// -- con 2+ (ej. dos módulos de Ventas distintos), no se puede adivinar cuál,
-// así que se deja en "nuevo" y el usuario elige a mano con el selector.
-function destinoPorDefecto(lista: ModuloExistente[]): string {
-  return lista.length === 1 ? lista[0].id : "nuevo";
+// Siempre "nuevo" por defecto -- aunque haya una sola coincidencia estructural
+// (ej. un módulo de Ventas ya existente), no se puede saber si son el MISMO
+// negocio o dos negocios distintos con la misma forma de tabla. Cargar en un
+// módulo existente por accidente mezcla datos de golpe; crear uno nuevo de
+// más se borra en 2 clics. El usuario sigue pudiendo elegir "Cargar en X" a
+// mano con el selector.
+function destinoPorDefecto(_lista: ModuloExistente[]): string {
+  return "nuevo";
 }
 
 // Selector "Crear un módulo nuevo" vs "Cargar en <módulo ya existente>" --
@@ -119,6 +122,12 @@ const aEdicion = (
   const tipo = tipoModulo(roles, g.nombreSugerido);
   const dividir = tieneTipo;
   const separar = !tieneTipo && !tieneContraparte && tieneMontoYCosto;
+  // Punto de Venta necesita el Producto enlazado a un Stock para poder mostrar
+  // su catálogo con precios (sin enlace, PDV no tiene de dónde sacar qué
+  // mostrar) -- por eso esto sigue creando Stock también para servicios (un
+  // "masaje" con 0 unidades es solo un dato de inventario sin sentido). En
+  // PuntoDeVenta.tsx, "sin stock" solo deja vender igual cuando el módulo es
+  // de servicios (tiene columna Estado); en retail real sigue bloqueando.
   const crearStock = roles.includes("producto") && (tipo === "ventas" || tipo === "compras");
   return {
     // Un reporte ya armado no hace falta cargarlo (Frondix arma ese mismo resumen
@@ -303,7 +312,23 @@ export default function UploadPage() {
       }
       const body = await res.json().catch(() => ({}));
       if (!res.ok) return setError(body.error ?? `El servidor no pudo procesar el archivo (código ${res.status}). Si es un archivo grande, prueba dividirlo en partes.`);
-      setResultado(body);
+      // Mismo criterio que "esServicios" en aEdicion(): avisar, SOLO una vez por
+      // carga, cuando algún módulo incluido es de servicios (Ventas con Estado,
+      // ej. citas/reservas/delivery) -- el Stock que se le crea solo registra
+      // los NOMBRES de servicio, no sirve para un insumo real que de verdad se
+      // gasta (ej. el líquido de un masaje); ese va en OTRO módulo de Stock.
+      const hayServicios = ediciones.some(
+        (e) => e.incluir && tipoModulo(e.columnas.map((c) => c.rol || null), e.nombre) === "ventas" && e.columnas.some((c) => c.rol === "estado")
+      );
+      setResultado({
+        ...body,
+        avisos: hayServicios
+          ? [
+              ...(body.avisos ?? []),
+              "💡 Si alguno de tus servicios usa un insumo real (ej. un masaje gasta líquido), enlaza su Producto a un módulo de Stock de insumos y activa \"Descontar insumos de una receta por cada venta\" desde Automatizaciones.",
+            ]
+          : body.avisos,
+      });
       setGrupos(null);
       // La barra (Módulos) y cualquier otra cosa que el layout calculó en el
       // servidor quedan congeladas en lo que había ANTES de esta carga -- Next.js
