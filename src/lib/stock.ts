@@ -253,7 +253,10 @@ export async function ajustarStockDesdeRegistro(
   // Producto enlazado a un Menú (ventas sin Stock directo, o cualquier
   // módulo "otro" como Órdenes de servicio -- un trabajo/servicio realizado
   // también consume insumos): descuenta CADA insumo de su composición,
-  // multiplicado por la cantidad.
+  // multiplicado por la cantidad. Si esta venta puntual trae su propia receta
+  // editada (ver "_insumos_override" más abajo -- el Punto de Venta la ofrece
+  // cuando la columna "composicion" tiene confirmarInsumos activo), esa pisa
+  // a la receta fija del ítem del Menú para ESTE registro únicamente.
   //
   // OJO (encontrado probando en vivo): esto solo corre si la regla activa es
   // literalmente `{accion:{tipo:"ajustar_stock"}}` -- un módulo cuyo "Ajustar
@@ -266,7 +269,8 @@ export async function ajustarStockDesdeRegistro(
   // Desactivar y volver a Activar "Ajustar Stock automáticamente" en
   // Automatizaciones -- `aplicarPlantilla` reconstruye la regla en su forma
   // canónica `ajustar_stock`, que sí pasa por acá.
-  await dispatchDescontarInsumosMenu(supabase, empresaId, columnas, producto, signo * cantidad, userId);
+  const recetaOverride = typeof datos._insumos_override === "string" ? datos._insumos_override : undefined;
+  await dispatchDescontarInsumosMenu(supabase, empresaId, columnas, producto, signo * cantidad, userId, recetaOverride);
 }
 
 // Busca la fila del Menú para `producto`, lee su columna "composicion" (texto
@@ -280,18 +284,25 @@ async function dispatchDescontarInsumosMenu(
   columnasVenta: Columna[],
   producto: string,
   unidadesVendidas: number,
-  userId: string | null
+  userId: string | null,
+  // Receta ("Insumo:cantidad, ...") editada para ESTA venta puntual -- pisa a
+  // la del ítem del Menú. undefined = comportamiento de siempre (lee la
+  // receta fija del Menú).
+  recetaOverride?: string
 ): Promise<void> {
   const menu = await datasetMenuDe(supabase, empresaId, columnasVenta);
   if (!menu) return;
 
-  const { data: filaMenu } = await supabase
-    .from("records")
-    .select("data")
-    .eq("dataset_id", menu.id)
-    .eq(`data->>${menu.claveProducto}`, producto)
-    .maybeSingle();
-  const composicionTexto = filaMenu ? String((filaMenu.data as Record<string, unknown>)[menu.claveComposicion] ?? "") : "";
+  let composicionTexto = recetaOverride ?? "";
+  if (recetaOverride === undefined) {
+    const { data: filaMenu } = await supabase
+      .from("records")
+      .select("data")
+      .eq("dataset_id", menu.id)
+      .eq(`data->>${menu.claveProducto}`, producto)
+      .maybeSingle();
+    composicionTexto = filaMenu ? String((filaMenu.data as Record<string, unknown>)[menu.claveComposicion] ?? "") : "";
+  }
   const insumos = parsearReceta(composicionTexto);
   if (insumos.length === 0) return; // ítem del Menú sin composición cargada: no descuenta nada (ver diseño, "opcional por ítem")
 

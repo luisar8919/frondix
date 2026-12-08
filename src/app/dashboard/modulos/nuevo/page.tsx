@@ -23,6 +23,17 @@ import type { Regla } from "@/lib/reglas";
 // unidades físicas que llevar en inventario.
 const CATEGORIAS_CON_STOCK = new Set(["stock_local", "produccion"]);
 
+// "servicios" por sí sola no necesita Stock (un consultorio o una reserva no
+// consumen insumos), pero SÍ cuando esa categoría trae de fábrica un
+// catálogo de servicios con receta (Servicios con insumos/Menú, ej. un
+// taller mecánico o una peluquería) -- sin un Stock real de respaldo, la
+// receta de insumos nunca tiene de dónde descontar (ver
+// dispatchDescontarInsumosMenu en lib/stock.ts, que busca "el primer Stock
+// real de la empresa" sin que nadie lo enlace a mano).
+function categoriaOfreceStock(clave: string): boolean {
+  return CATEGORIAS_CON_STOCK.has(clave) || PLANTILLAS_EXTRA.some((p) => p.categoria === clave && (p.clave === "servicios_insumos" || p.clave === "menu"));
+}
+
 // Claves de seleccionLote que son preguntas genéricas (agregan una columna a
 // Ventas/Stock), no un módulo propio -- se excluyen del conteo "Crear N
 // módulo(s)" del checklist.
@@ -101,7 +112,7 @@ function NuevoModuloForm() {
         const inicial: Record<string, boolean> = {
           ventas: !ex.ventas,
           compras: !ex.compras,
-          stock: !ex.stock && (cat ? CATEGORIAS_CON_STOCK.has(cat.clave) : false),
+          stock: !ex.stock && (cat ? categoriaOfreceStock(cat.clave) : false),
         };
         const reglasIniciales: Record<string, boolean> = {};
         for (const p of PLANTILLAS_EXTRA.filter((p) => p.categoria === categoriaInicial)) {
@@ -114,7 +125,7 @@ function NuevoModuloForm() {
         // si se va a crear Ventas/Compras, fecha de vencimiento si se va a crear
         // Stock. Ninguna se marca por defecto -- son rasgos del negocio, no algo
         // típico de la categoría (a diferencia del resto del lote).
-        const hayPreguntasGenericas = !ex.ventas || !ex.compras || (!ex.stock && (cat ? CATEGORIAS_CON_STOCK.has(cat.clave) : false));
+        const hayPreguntasGenericas = !ex.ventas || !ex.compras || (!ex.stock && (cat ? categoriaOfreceStock(cat.clave) : false));
         setPreguntasRespondidas(!PREGUNTAS_POR_CATEGORIA[categoriaInicial]?.length && !hayPreguntasGenericas);
       }
     })();
@@ -300,7 +311,7 @@ function NuevoModuloForm() {
               <span>{PREGUNTA_FIADO_COMPRAS}</span>
             </label>
           )}
-          {!existentes?.stock && CATEGORIAS_CON_STOCK.has(categoria.clave) && (
+          {!existentes?.stock && categoriaOfreceStock(categoria.clave) && (
             <label style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0" }}>
               <input type="checkbox" checked={!!seleccionLote.fecha_vencimiento_stock} onChange={(e) => setSeleccionLote((s) => ({ ...s, fecha_vencimiento_stock: e.target.checked }))} style={{ marginTop: 3 }} />
               <span>{PREGUNTA_FECHA_VENCIMIENTO_STOCK}</span>
@@ -354,7 +365,7 @@ function NuevoModuloForm() {
               <span><strong>Compras</strong> <span className="suave pequeno">— gratis para siempre</span></span>
             </label>
           )}
-          {!existentes?.stock && CATEGORIAS_CON_STOCK.has(categoria.clave) && (
+          {!existentes?.stock && categoriaOfreceStock(categoria.clave) && (
             <label style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0" }}>
               <input type="checkbox" checked={!!seleccionLote.stock} onChange={(e) => setSeleccionLote((s) => ({ ...s, stock: e.target.checked }))} style={{ marginTop: 3 }} />
               <span><strong>Stock</strong> <span className="suave pequeno">— gratis para siempre</span></span>

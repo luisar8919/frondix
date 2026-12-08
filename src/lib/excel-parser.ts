@@ -21,6 +21,14 @@ export interface Columna {
   // Nombre distinto del prop "opciones" de DynamicForm (sugerencias de autocompletado
   // de columnas enlazadas, un concepto no relacionado) para no confundirlos.
   opcionesFijas?: string[] | null;
+  // Solo tiene sentido en una columna rol "composicion" (ver esMenu en
+  // stock.ts): si está activo, el Punto de Venta pide confirmar/editar los
+  // insumos de ESTA venta puntual antes de descontarlos (ej. un taller
+  // mecánico, donde los tornillos usados varían de auto a auto) en vez de
+  // descontar en silencio la receta fija del ítem (ej. un plato de cocina,
+  // donde la receta sí es un estándar confiable). Default false/ausente =
+  // comportamiento de siempre, 100% automático.
+  confirmarInsumos?: boolean | null;
 }
 
 export interface EnlaceColumna {

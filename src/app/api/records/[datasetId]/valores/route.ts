@@ -116,11 +116,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ data
   // Solo se calcula si hay al menos una receta -- la mayoría de productos de
   // un Menú/servicio no tienen insumos cargados (opcional por ítem).
   const insumosOk: Record<string, boolean> = {};
+  // Stock REAL disponible de cada insumo (nombre -> cantidad) -- además de
+  // bloquear/avisar en la grilla (insumosOk, de siempre), el Punto de Venta
+  // lo usa para validar en vivo la ventana de "confirmar insumos antes de
+  // vender" (ver Columna.confirmarInsumos): si el vendedor edita una cantidad
+  // por encima de lo que de verdad hay, no puede agregarla al carrito.
+  const cantidadesInsumos: Record<string, number> = {};
   if (ds && Object.keys(composiciones).length > 0) {
     const { data: datasets } = await supabase.from("datasets").select("id, columnas").eq("empresa_id", ds.empresa_id);
     const stockReal = (datasets ?? []).find((d) => esStock(d.columnas as Columna[]));
     const cProductoStock = stockReal ? (stockReal.columnas as Columna[]).find((c) => c.rol === "producto") : undefined;
-    let cantidadesInsumos: Record<string, number> = {};
     if (stockReal && cProductoStock) {
       const filasStock = await leerTodasLasFilas((desde, hasta) =>
         supabase.from("records").select("data").eq("dataset_id", stockReal.id).is("eliminado_en", null).order("id").range(desde, hasta)
@@ -139,5 +144,18 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ data
     }
   }
 
-  return NextResponse.json({ valores: [...distintos].sort((a, b) => a.localeCompare(b, "es")), precios, codigos, cantidades, insumosOk });
+  return NextResponse.json({
+    valores: [...distintos].sort((a, b) => a.localeCompare(b, "es")),
+    precios,
+    codigos,
+    cantidades,
+    insumosOk,
+    recetas: composiciones,
+    cantidadesInsumos,
+    // Dataset-wide (una sola columna "composicion" por Menú/servicio, ver
+    // esMenu en stock.ts): si está activo, el Punto de Venta debe abrir una
+    // ventana a confirmar/editar insumos antes de vender en vez de descontar
+    // la receta en silencio -- ver Columna.confirmarInsumos.
+    confirmarInsumosAntes: !!cComposicion?.confirmarInsumos,
+  });
 }

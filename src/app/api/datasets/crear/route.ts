@@ -5,7 +5,7 @@ import { limiteModulos } from "@/lib/limites";
 import { tieneSuscripcionActiva } from "@/lib/suscripcion";
 import { plantillaVentas, plantillaCompras, PLANTILLAS_EXTRA } from "@/lib/plantillasModulo";
 import { tipoModulo } from "@/lib/roles";
-import { esStock } from "@/lib/stock";
+import { esStock, esMenu } from "@/lib/stock";
 import type { Regla } from "@/lib/reglas";
 import { plantillaPorClave } from "@/lib/recetas";
 import type { Columna } from "@/lib/excel-parser";
@@ -21,24 +21,44 @@ const CLAVES_PLANTILLA_EXTRA = new Set(PLANTILLAS_EXTRA.map((p) => p.clave));
 // mira TODOS los módulos de la empresa (no solo los recién creados, para
 // cubrir también agregar un Stock cuando Ventas/Compras ya existían) y
 // enlaza cualquier columna Producto sin enlace de un módulo Ventas/Compras
-// al primer módulo que "parezca" Stock.
+// al primer módulo que "parezca" Stock -- o, si ese módulo trae columna
+// "estado" (patrón de servicios, ej. Órdenes de servicio/Delivery/Reservas),
+// a un catálogo de Servicios con insumos/Menú si existe uno en el lote.
 async function enlazarStockAutomatico(supabase: SupabaseClient, empresaId: string) {
   try {
     const { data: todos } = await supabase.from("datasets").select("id, nombre, columnas, reglas").eq("empresa_id", empresaId);
     if (!todos) return;
     const stock = todos.find((d) => esStock(d.columnas as Columna[]));
-    if (!stock) return;
-    const cProductoStock = (stock.columnas as Columna[]).find((c) => c.rol === "producto");
-    if (!cProductoStock) return;
+    const cProductoStock = stock ? (stock.columnas as Columna[]).find((c) => c.rol === "producto") : undefined;
+    // Servicios con insumos / Menú (ver esMenu en stock.ts): catálogo de
+    // servicios con receta propia (ej. "Cambio de aceite" consume repuestos).
+    // Un Producto de SERVICIOS (columna "estado" presente, ej. Órdenes de
+    // servicio/Delivery/Reservas creadas en el mismo lote del onboarding)
+    // debe enlazar ACÁ, no a un Stock real -- el nombre de un servicio no es
+    // el de un insumo físico. Mismo criterio que esServicios en
+    // PuntoDeVenta.tsx.
+    const menu = todos.find((d) => esMenu(d.columnas as Columna[]));
+    const cProductoMenu = menu ? (menu.columnas as Columna[]).find((c) => c.rol === "producto") : undefined;
+    if ((!stock || !cProductoStock) && (!menu || !cProductoMenu)) return;
 
     for (const d of todos) {
-      if (d.id === stock.id) continue;
+      if (d.id === stock?.id || d.id === menu?.id) continue;
       const columnas = d.columnas as Columna[];
       const tipo = tipoModulo(columnas.map((c) => c.rol), d.nombre);
       if (tipo !== "ventas" && tipo !== "compras") continue;
       const idx = columnas.findIndex((c) => c.rol === "producto");
       if (idx === -1 || columnas[idx].enlace) continue;
-      const nuevasColumnas = columnas.map((c, i) => (i === idx ? { ...c, enlace: { datasetId: stock.id, columnaKey: cProductoStock.key } } : c));
+
+      const esServicio = columnas.some((c) => c.rol === "estado");
+      const destino =
+        esServicio && menu && cProductoMenu
+          ? { datasetId: menu.id, columnaKey: cProductoMenu.key }
+          : stock && cProductoStock
+            ? { datasetId: stock.id, columnaKey: cProductoStock.key }
+            : undefined;
+      if (!destino) continue;
+
+      const nuevasColumnas = columnas.map((c, i) => (i === idx ? { ...c, enlace: destino } : c));
       // La regla es un espejo 1:1 del enlace que se acaba de crear: así el
       // ajuste de Stock deja de ser magia invisible y el usuario la puede ver
       // (y apagar sin romper el enlace) desde "Editar tabla y campos".

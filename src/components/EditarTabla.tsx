@@ -17,6 +17,8 @@ interface Fila {
   // se puede editar en un campo YA EXISTENTE (a diferencia de tipo/rol), porque no
   // cambia la forma del dato guardado.
   opcionesFijas?: string[];
+  // Ver Columna.confirmarInsumos en excel-parser.ts -- solo aplica a rol "composicion".
+  confirmarInsumos?: boolean;
 }
 
 // Cambiar el nombre de la tabla, agregar/quitar/renombrar campos y eliminar la tabla.
@@ -43,7 +45,7 @@ export default function EditarTabla({
 }) {
   const router = useRouter();
   const desdeColumnas = () =>
-    columnas.map((c) => ({ key: c.key, label: c.label, tipo: c.tipo, rol: (c.rol ?? "") as Fila["rol"], opcionesFijas: c.opcionesFijas ?? undefined }));
+    columnas.map((c) => ({ key: c.key, label: c.label, tipo: c.tipo, rol: (c.rol ?? "") as Fila["rol"], opcionesFijas: c.opcionesFijas ?? undefined, confirmarInsumos: c.confirmarInsumos ?? undefined }));
   const [nombreTabla, setNombreTabla] = useState(nombre);
   const [filas, setFilas] = useState<Fila[]>(desdeColumnas);
   const [incluyeIgvLocal, setIncluyeIgvLocal] = useState(incluyeIgv);
@@ -78,7 +80,7 @@ export default function EditarTabla({
     if (!r.ok) return setMensaje({ tipo: "error", texto: r.body.error ?? "No se pudieron guardar los cambios" });
     setMensaje({ tipo: "ok", texto: "Cambios guardados." });
     await onGuardado();
-    setFilas(r.body.columnas.map((c: Columna) => ({ key: c.key, label: c.label, tipo: c.tipo, rol: c.rol ?? "", opcionesFijas: c.opcionesFijas ?? undefined })));
+    setFilas(r.body.columnas.map((c: Columna) => ({ key: c.key, label: c.label, tipo: c.tipo, rol: c.rol ?? "", opcionesFijas: c.opcionesFijas ?? undefined, confirmarInsumos: c.confirmarInsumos ?? undefined })));
     setOpcionesBorrador({});
   }
 
@@ -180,6 +182,16 @@ export default function EditarTabla({
                 }}
                 style={{ marginTop: 6, fontSize: 13 }}
               />
+            )}
+            {f.rol === "composicion" && (
+              <label className="pequeno" style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={!!f.confirmarInsumos}
+                  onChange={(e) => cambiar(i, { confirmarInsumos: e.target.checked })}
+                />
+                Pedir confirmar/editar los insumos de cada venta antes de descontarlos (en vez de usar la receta siempre fija) -- útil si la cantidad real varía de una vez a otra (ej. un taller mecánico)
+              </label>
             )}
           </div>
         ))}

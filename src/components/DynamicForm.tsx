@@ -209,7 +209,13 @@ export default function DynamicForm({
                   inputMode={c.tipo === "numero" && !enlazada ? "decimal" : undefined}
                   autoComplete={enlazada ? "off" : undefined}
                   list={enlazada && hayExistentes ? `lista-${c.key}` : undefined}
-                  placeholder={enModoNuevo ? `Nombre del ${sustantivo} nuevo` : undefined}
+                  placeholder={
+                    enModoNuevo
+                      ? `Nombre del ${sustantivo} nuevo`
+                      : c.rol === "composicion"
+                        ? 'Ej: Aceite:4, Filtro de aceite:1 (vacío si no usa insumos)'
+                        : undefined
+                  }
                   autoFocus={enModoNuevo}
                   value={valores[c.key] ?? ""}
                   onChange={(e) => {

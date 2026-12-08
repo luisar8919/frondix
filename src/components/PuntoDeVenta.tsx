@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Columna } from "@/lib/excel-parser";
 import { formatearMonto } from "@/lib/moneda";
+import { parsearReceta } from "@/lib/stock";
 
 interface LineaCarrito {
   id: string;
@@ -13,6 +14,11 @@ interface LineaCarrito {
   // nueva en la base: se concatena al nombre del producto recién al cobrar
   // (ver cobrar()), así no hace falta tocar el schema de Ventas para esto.
   nota?: string;
+  // Receta de insumos ("Insumo:cantidad, ...") confirmada/editada para ESTA
+  // línea puntual, solo cuando el Menú/servicio tiene confirmarInsumos activo
+  // (ver más abajo) -- viaja como campo reservado "_insumos_override" al
+  // cobrar, y pisa a la receta fija del ítem solo para esta venta.
+  insumosOverride?: string;
 }
 
 interface PreciosProducto { general?: number; mayorista?: number; minorista?: number }
@@ -57,6 +63,24 @@ export default function PuntoDeVenta() {
   // true = alcanza el Stock real para esos insumos, false = no alcanza.
   // Un producto ausente de este mapa no tiene receta (no requiere insumos).
   const [insumosOk, setInsumosOk] = useState<Record<string, boolean>>({});
+  // Receta ("Insumo:cantidad, ...") de cada producto con composición cargada
+  // (mismo universo que insumosOk) -- se usa para prellenar la ventana de
+  // confirmación de insumos, ver confirmarInsumosAntes/confirmando abajo.
+  const [recetas, setRecetas] = useState<Record<string, string>>({});
+  // Stock REAL disponible de cada insumo (nombre -> cantidad), tal cual estaba
+  // al cargar el módulo -- se usa para validar en vivo la ventana de abajo:
+  // sin esto, el vendedor podía escribir cualquier cantidad sin relación con
+  // lo que de verdad hay (la contradicción con el bloqueo automático de
+  // arriba, insumosOk). Ausente del mapa = insumo sin Stock real configurado,
+  // no se valida (mismo criterio "mejor esfuerzo" que insumosOk).
+  const [cantidadesInsumos, setCantidadesInsumos] = useState<Record<string, number>>({});
+  // Dataset-wide (ver Columna.confirmarInsumos): si está activo, agregar un
+  // producto con receta abre una ventana a confirmar/editar los insumos de
+  // ESTA venta en vez de descontar la receta fija en silencio -- pensado para
+  // un taller mecánico, donde la cantidad real varía de un trabajo a otro.
+  const [confirmarInsumosAntes, setConfirmarInsumosAntes] = useState(false);
+  // Ventana de confirmación abierta -- null = cerrada.
+  const [confirmando, setConfirmando] = useState<{ producto: string; items: { nombre: string; cantidad: number }[] } | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
   const [usarMesas, setUsarMesas] = useState(false);
@@ -211,6 +235,9 @@ export default function PuntoDeVenta() {
       setPrecios(bodyValores.precios ?? {});
       setCantidades(bodyValores.cantidades ?? {});
       setInsumosOk(bodyValores.insumosOk ?? {});
+      setRecetas(bodyValores.recetas ?? {});
+      setConfirmarInsumosAntes(!!bodyValores.confirmarInsumosAntes);
+      setCantidadesInsumos(bodyValores.cantidadesInsumos ?? {});
       setCargando(false);
     })();
   }, [ventasDatasetId]);
@@ -386,8 +413,30 @@ export default function PuntoDeVenta() {
     return (sinStock(producto) && !esServicios) || faltanInsumos(producto);
   }
 
+  // Insumos ya comprometidos por las líneas que YA están en el carrito de la
+  // mesa actual (nunca se tocó el Stock real de verdad todavía, eso pasa
+  // recién al cobrar) -- sin esto, 2 servicios del mismo tipo agregados antes
+  // de cobrar podían "ver" el mismo Stock disponible cada uno por separado y
+  // dejar confirmar ambos aunque juntos superen lo que de verdad hay.
+  function insumosReservadosPorCarrito(): Record<string, number> {
+    const reservado: Record<string, number> = {};
+    for (const l of carrito) {
+      const receta = l.insumosOverride ?? recetas[l.producto];
+      if (!receta) continue;
+      for (const i of parsearReceta(receta)) reservado[i.nombre] = (reservado[i.nombre] ?? 0) + i.cantidad * l.cantidad;
+    }
+    return reservado;
+  }
+
   function agregarAlCarrito(producto: string) {
     if (bloqueadoParaVender(producto)) return;
+    // Receta propia + la empresa pidió confirmarla antes de vender (ej. un
+    // taller mecánico): abre la ventana en vez de agregar directo -- ver
+    // confirmarInsumosOk() más abajo, que es quien de verdad agrega la línea.
+    if (confirmarInsumosAntes && recetas[producto]) {
+      setConfirmando({ producto, items: parsearReceta(recetas[producto]) });
+      return;
+    }
     actualizarCarritoActual((c) => {
       // Dedup solo con líneas SIN nota (un toque rápido en la grilla suma
       // cantidad a lo ya cargado) -- una línea con nota propia (ej. "sin
@@ -396,6 +445,20 @@ export default function PuntoDeVenta() {
       if (existente) return c.map((l) => (l.id === existente.id ? { ...l, cantidad: l.cantidad + 1 } : l));
       return [...c, { id: crypto.randomUUID(), producto, cantidad: 1, precioUnitario: precioDe(producto) }];
     });
+  }
+
+  // Confirma (con los insumos tal cual o editados) la ventana abierta por
+  // agregarAlCarrito() y agrega la línea -- nunca se dedupe con otra línea del
+  // mismo producto (igual que una línea con nota propia: cada confirmación es
+  // potencialmente distinta, ej. otro auto con otra falla).
+  function confirmarInsumosOk() {
+    if (!confirmando) return;
+    const receta = confirmando.items.filter((i) => i.cantidad > 0).map((i) => `${i.nombre}:${i.cantidad}`).join(", ");
+    actualizarCarritoActual((c) => [
+      ...c,
+      { id: crypto.randomUUID(), producto: confirmando.producto, cantidad: 1, precioUnitario: precioDe(confirmando.producto), insumosOverride: receta },
+    ]);
+    setConfirmando(null);
   }
 
   function cambiarCantidad(id: string, cantidad: number) {
@@ -534,6 +597,7 @@ export default function PuntoDeVenta() {
       if (cCantidad) datos[cCantidad.key] = linea.cantidad;
       if (cFecha) datos[cFecha.key] = new Date().toISOString();
       if (descuentoMonto > 0) datos.sustento = `Descuento: ${descuentoSustento.trim()}`;
+      if (linea.insumosOverride !== undefined) datos._insumos_override = linea.insumosOverride;
       // Campos reservados (nunca una columna real del módulo, ver
       // enlaces.ts/empiezaConPrefijoReservado): documento/delivery de esta venta.
       datos._comprobante_tipo = tipoComprobante;
@@ -1084,6 +1148,70 @@ export default function PuntoDeVenta() {
           <div className="linea"><span>Entre {dividirEntre} personas</span><span>{formatearMonto(total / dividirEntre, "PEN")} c/u</span></div>
         )}
       </div>
+
+      {confirmando && (
+        <div
+          className="no-imprimir"
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }}
+        >
+          <div className="tarjeta" style={{ width: "min(420px, 90vw)" }}>
+            <h3 style={{ margin: 0 }}>Insumos de &quot;{confirmando.producto}&quot;</h3>
+            <p className="suave pequeno">Ajusta las cantidades reales que va a usar esta venta, o déjalas tal cual.</p>
+            {confirmando.items.length === 0 && <p className="suave pequeno">Esta receta no tiene insumos cargados.</p>}
+            {(() => {
+              // Disponible real para ESTE item: lo que hay en el Stock real,
+              // menos lo que ya reservaron otras líneas del carrito (ver
+              // insumosReservadosPorCarrito) -- undefined = ese insumo no se
+              // lleva en ningún Stock real configurado, no se puede validar.
+              const reservado = insumosReservadosPorCarrito();
+              const disponible = (nombre: string) =>
+                nombre in cantidadesInsumos ? cantidadesInsumos[nombre] - (reservado[nombre] ?? 0) : undefined;
+              const excedido = confirmando.items.some((it) => {
+                const d = disponible(it.nombre);
+                return d !== undefined && it.cantidad > d;
+              });
+              return (
+                <>
+                  {confirmando.items.map((item, i) => {
+                    const d = disponible(item.nombre);
+                    const sinAlcanzar = d !== undefined && item.cantidad > d;
+                    return (
+                      <div key={item.nombre} style={{ marginTop: 8 }}>
+                        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                          <span className="pequeno" style={{ flex: 1 }}>{item.nombre}</span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={item.cantidad}
+                            onChange={(e) => {
+                              const cantidad = Math.max(0, Number(e.target.value) || 0);
+                              setConfirmando((c) => (c ? { ...c, items: c.items.map((it, j) => (j === i ? { ...it, cantidad } : it)) } : c));
+                            }}
+                            style={{ width: 70, borderColor: sinAlcanzar ? "var(--error)" : undefined }}
+                            aria-label={`Cantidad de ${item.nombre}`}
+                          />
+                        </div>
+                        {d !== undefined && (
+                          <p className="pequeno suave" style={{ margin: "2px 0 0", color: sinAlcanzar ? "var(--error)" : undefined }}>
+                            Disponible: {d}{sinAlcanzar ? " -- no alcanza" : ""}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+                    <button type="button" className="btn btn-primario" style={{ flex: 1 }} disabled={excedido} onClick={confirmarInsumosOk}>
+                      Confirmar y agregar
+                    </button>
+                    <button type="button" className="btn btn-fantasma" onClick={() => setConfirmando(null)}>Cancelar</button>
+                  </div>
+                  {excedido && <p className="pequeno" style={{ marginTop: 6, color: "var(--error)" }}>No se puede registrar: algún insumo no alcanza.</p>}
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
     </>
   );
 }
