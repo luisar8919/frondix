@@ -118,9 +118,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ data
   const insumosOk: Record<string, boolean> = {};
   // Stock REAL disponible de cada insumo (nombre -> cantidad) -- además de
   // bloquear/avisar en la grilla (insumosOk, de siempre), el Punto de Venta
-  // lo usa para validar en vivo la ventana de "confirmar insumos antes de
-  // vender" (ver Columna.confirmarInsumos): si el vendedor edita una cantidad
-  // por encima de lo que de verdad hay, no puede agregarla al carrito.
+  // lo usa para validar en vivo la ventana que SIEMPRE se abre al vender un
+  // producto con receta cargada: si el vendedor edita una cantidad por
+  // encima de lo que de verdad hay, no puede agregarla al carrito.
   const cantidadesInsumos: Record<string, number> = {};
   if (ds && Object.keys(composiciones).length > 0) {
     const { data: datasets } = await supabase.from("datasets").select("id, columnas").eq("empresa_id", ds.empresa_id);
@@ -152,10 +152,5 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ data
     insumosOk,
     recetas: composiciones,
     cantidadesInsumos,
-    // Dataset-wide (una sola columna "composicion" por Menú/servicio, ver
-    // esMenu en stock.ts): si está activo, el Punto de Venta debe abrir una
-    // ventana a confirmar/editar insumos antes de vender en vez de descontar
-    // la receta en silencio -- ver Columna.confirmarInsumos.
-    confirmarInsumosAntes: !!cComposicion?.confirmarInsumos,
   });
 }

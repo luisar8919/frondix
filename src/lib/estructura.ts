@@ -13,9 +13,6 @@ export interface ColumnaPropuesta {
   // a diferencia de `tipo`, esto SÍ se puede editar en un campo ya existente: no cambia
   // la forma del dato guardado (sigue siendo texto), solo agrega/saca una restricción.
   opcionesFijas?: string[] | null;
-  // Ver Columna.confirmarInsumos en excel-parser.ts -- mismo criterio que
-  // opcionesFijas: editable en un campo ya existente, no cambia la forma del dato.
-  confirmarInsumos?: boolean | null;
 }
 
 export function nuevaClave(label: string, usadas: Set<string>): string {
@@ -60,10 +57,10 @@ export function planificarCambios(
     if (existente) {
       if (conservadas.has(existente.key)) return { error: "Un campo aparece repetido." };
       conservadas.add(existente.key);
-      columnas.push({ ...existente, label, rol: p.rol ?? null, opcionesFijas: p.opcionesFijas ?? null, confirmarInsumos: p.confirmarInsumos ?? null });
+      columnas.push({ ...existente, label, rol: p.rol ?? null, opcionesFijas: p.opcionesFijas ?? null });
     } else {
       if (!["texto", "numero", "fecha"].includes(p.tipo)) return { error: `Tipo de campo no válido en "${label}".` };
-      columnas.push({ key: nuevaClave(label, usadas), label, tipo: p.tipo, rol: p.rol ?? null, sospechosa: false, opcionesFijas: p.opcionesFijas ?? null, confirmarInsumos: p.confirmarInsumos ?? null });
+      columnas.push({ key: nuevaClave(label, usadas), label, tipo: p.tipo, rol: p.rol ?? null, sospechosa: false, opcionesFijas: p.opcionesFijas ?? null });
     }
   }
 

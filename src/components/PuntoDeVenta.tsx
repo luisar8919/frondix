@@ -15,9 +15,10 @@ interface LineaCarrito {
   // (ver cobrar()), así no hace falta tocar el schema de Ventas para esto.
   nota?: string;
   // Receta de insumos ("Insumo:cantidad, ...") confirmada/editada para ESTA
-  // línea puntual, solo cuando el Menú/servicio tiene confirmarInsumos activo
-  // (ver más abajo) -- viaja como campo reservado "_insumos_override" al
-  // cobrar, y pisa a la receta fija del ítem solo para esta venta.
+  // línea puntual (cualquier producto con composición cargada pasa por la
+  // ventana de confirmación, ver más abajo) -- viaja como campo reservado
+  // "_insumos_override" al cobrar, y pisa a la receta fija del ítem solo
+  // para esta venta.
   insumosOverride?: string;
 }
 
@@ -65,7 +66,7 @@ export default function PuntoDeVenta() {
   const [insumosOk, setInsumosOk] = useState<Record<string, boolean>>({});
   // Receta ("Insumo:cantidad, ...") de cada producto con composición cargada
   // (mismo universo que insumosOk) -- se usa para prellenar la ventana de
-  // confirmación de insumos, ver confirmarInsumosAntes/confirmando abajo.
+  // confirmación de insumos, ver confirmando abajo.
   const [recetas, setRecetas] = useState<Record<string, string>>({});
   // Stock REAL disponible de cada insumo (nombre -> cantidad), tal cual estaba
   // al cargar el módulo -- se usa para validar en vivo la ventana de abajo:
@@ -74,12 +75,13 @@ export default function PuntoDeVenta() {
   // arriba, insumosOk). Ausente del mapa = insumo sin Stock real configurado,
   // no se valida (mismo criterio "mejor esfuerzo" que insumosOk).
   const [cantidadesInsumos, setCantidadesInsumos] = useState<Record<string, number>>({});
-  // Dataset-wide (ver Columna.confirmarInsumos): si está activo, agregar un
-  // producto con receta abre una ventana a confirmar/editar los insumos de
-  // ESTA venta en vez de descontar la receta fija en silencio -- pensado para
-  // un taller mecánico, donde la cantidad real varía de un trabajo a otro.
-  const [confirmarInsumosAntes, setConfirmarInsumosAntes] = useState(false);
-  // Ventana de confirmación abierta -- null = cerrada.
+  // Ventana de confirmación abierta -- null = cerrada. Se abre SIEMPRE que el
+  // producto agregado tenga una receta de insumos cargada (sin depender de
+  // ningún toggle por módulo, ver agregarAlCarrito más abajo): un plato de
+  // cocina con receta estándar simplemente confirma los valores tal cual
+  // vienen; un trabajo de taller, donde la cantidad real varía de un trabajo
+  // a otro, los edita antes de confirmar. Un producto SIN receta cargada
+  // (no requiere insumos) nunca abre esta ventana.
   const [confirmando, setConfirmando] = useState<{ producto: string; items: { nombre: string; cantidad: number }[] } | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
@@ -236,7 +238,6 @@ export default function PuntoDeVenta() {
       setCantidades(bodyValores.cantidades ?? {});
       setInsumosOk(bodyValores.insumosOk ?? {});
       setRecetas(bodyValores.recetas ?? {});
-      setConfirmarInsumosAntes(!!bodyValores.confirmarInsumosAntes);
       setCantidadesInsumos(bodyValores.cantidadesInsumos ?? {});
       setCargando(false);
     })();
@@ -430,10 +431,12 @@ export default function PuntoDeVenta() {
 
   function agregarAlCarrito(producto: string) {
     if (bloqueadoParaVender(producto)) return;
-    // Receta propia + la empresa pidió confirmarla antes de vender (ej. un
-    // taller mecánico): abre la ventana en vez de agregar directo -- ver
-    // confirmarInsumosOk() más abajo, que es quien de verdad agrega la línea.
-    if (confirmarInsumosAntes && recetas[producto]) {
+    // Receta propia: SIEMPRE abre la ventana a confirmar/editar en vez de
+    // agregar directo -- ver confirmarInsumosOk() más abajo, que es quien de
+    // verdad agrega la línea. Un plato de cocina con receta estándar solo
+    // confirma los valores tal cual vienen (un toque extra); un taller los
+    // edita antes de confirmar.
+    if (recetas[producto]) {
       setConfirmando({ producto, items: parsearReceta(recetas[producto]) });
       return;
     }

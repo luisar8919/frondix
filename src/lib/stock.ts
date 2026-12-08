@@ -254,9 +254,10 @@ export async function ajustarStockDesdeRegistro(
   // módulo "otro" como Órdenes de servicio -- un trabajo/servicio realizado
   // también consume insumos): descuenta CADA insumo de su composición,
   // multiplicado por la cantidad. Si esta venta puntual trae su propia receta
-  // editada (ver "_insumos_override" más abajo -- el Punto de Venta la ofrece
-  // cuando la columna "composicion" tiene confirmarInsumos activo), esa pisa
-  // a la receta fija del ítem del Menú para ESTE registro únicamente.
+  // editada (ver "_insumos_override" más abajo -- el Punto de Venta siempre
+  // la ofrece, confirmando/editando antes de vender cualquier producto con
+  // composición cargada), esa pisa a la receta fija del ítem del Menú para
+  // ESTE registro únicamente.
   //
   // OJO (encontrado probando en vivo): esto solo corre si la regla activa es
   // literalmente `{accion:{tipo:"ajustar_stock"}}` -- un módulo cuyo "Ajustar
