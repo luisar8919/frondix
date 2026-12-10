@@ -49,10 +49,22 @@ async function enlazarStockAutomatico(supabase: SupabaseClient, empresaId: strin
       const idx = columnas.findIndex((c) => c.rol === "producto");
       if (idx === -1 || columnas[idx].enlace) continue;
 
+      // "estado" (Pendiente/Activa/En curso...) marca un flujo de trabajo, no
+      // necesariamente un servicio con receta -- pero sí basta para saber que
+      // "producto" acá es una ETIQUETA (plan de membresía, curso, proyecto,
+      // servicio) y NO el nombre literal de un ítem físico de Stock. Si existe
+      // un Menú con receta, se enlaza ahí (puede consumir insumos, como el
+      // taller); si no existe, se deja SIN enlazar -- jamás cae a Stock como
+      // si "Plan Mensual" fuera un producto físico (bug real: una Membresía
+      // terminaba mostrando proteína/toallas de Stock como si fueran planes).
+      // Compras es la única excepción real: comprarle a un proveedor SIEMPRE
+      // es reponer Stock, tenga o no esta columna "estado" propia.
       const esServicio = columnas.some((c) => c.rol === "estado");
       const destino =
-        esServicio && menu && cProductoMenu
-          ? { datasetId: menu.id, columnaKey: cProductoMenu.key }
+        esServicio && tipo !== "compras"
+          ? menu && cProductoMenu
+            ? { datasetId: menu.id, columnaKey: cProductoMenu.key }
+            : undefined
           : stock && cProductoStock
             ? { datasetId: stock.id, columnaKey: cProductoStock.key }
             : undefined;
