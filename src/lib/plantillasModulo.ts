@@ -430,14 +430,20 @@ export function plantillaImportaciones(): Columna[] {
 // "¿qué tipo de negocio tenés?" -- mismo patrón ya usado para Ventas/Compras/
 // Stock/Proveedor/Cliente en el menú de Módulos. El orden importa: es el
 // orden en que se muestran las categorías.
+// `ventasPorDefecto`/`comprasPorDefecto`: si el checklist de este rubro trae
+// Ventas/Compras pre-tildadas. Antes TODO rubro las traía tildadas sin
+// excepción, sin importar si ese modelo de negocio las necesita -- bug real
+// reportado (un gimnasio terminaba con Ventas+Compras+Membresías cuando el
+// ingreso ya lo cubre Membresías). Sigue habiendo un checkbox para activarlas
+// a mano si el usuario sí las necesita, esto solo cambia el valor de entrada.
 export const CATEGORIAS_MODULOS = [
-  { clave: "stock_local", titulo: "Tengo un local con stock", descripcion: "Ej. bodegas, minimarkets, farmacias, ferreterías: productos físicos que se vencen, se dañan o se mueven entre locales." },
-  { clave: "servicios", titulo: "Cobro por trabajos o servicios", descripcion: "Ej. talleres mecánicos, peluquerías, consultorios, restaurantes con delivery: cobras por un trabajo o una cita, no por un producto." },
-  { clave: "produccion", titulo: "Fabrico o produzco algo", descripcion: "Ej. panaderías, talleres de costura, carpinterías: transformas insumos en un producto terminado." },
-  { clave: "finanzas", titulo: "Control financiero", descripcion: "Ej. negocios que alquilan su local, importan mercadería o tienen equipos propios: gastos, deudas con proveedores, activos." },
-  { clave: "consignacion", titulo: "Vendo para otros", descripcion: "Ej. artesanos, autores independientes: dejas mercadería en otro local para que te la vendan." },
-  { clave: "cobro_recurrente", titulo: "Cobro recurrente o membresías", descripcion: "Ej. gimnasios, academias, colegios, alquiler de propiedades: un cliente te paga cada mes." },
-  { clave: "proyectos", titulo: "Trabajo por proyectos o eventos", descripcion: "Ej. constructoras, contratistas, organizadores de eventos: cada cliente es un proyecto con fecha y presupuesto propio." },
+  { clave: "stock_local", titulo: "Tengo un local con stock", descripcion: "Ej. bodegas, minimarkets, farmacias, ferreterías: productos físicos que se vencen, se dañan o se mueven entre locales.", ventasPorDefecto: true, comprasPorDefecto: true },
+  { clave: "servicios", titulo: "Cobro por trabajos o servicios", descripcion: "Ej. talleres mecánicos, peluquerías, consultorios, restaurantes con delivery: cobras por un trabajo o una cita, no por un producto.", ventasPorDefecto: true, comprasPorDefecto: false },
+  { clave: "produccion", titulo: "Fabrico o produzco algo", descripcion: "Ej. panaderías, talleres de costura, carpinterías: transformas insumos en un producto terminado.", ventasPorDefecto: true, comprasPorDefecto: true },
+  { clave: "finanzas", titulo: "Control financiero", descripcion: "Ej. negocios que alquilan su local, importan mercadería o tienen equipos propios: gastos, deudas con proveedores, activos.", ventasPorDefecto: false, comprasPorDefecto: false },
+  { clave: "consignacion", titulo: "Vendo para otros", descripcion: "Ej. artesanos, autores independientes: dejas mercadería en otro local para que te la vendan.", ventasPorDefecto: true, comprasPorDefecto: false },
+  { clave: "cobro_recurrente", titulo: "Cobro recurrente o membresías", descripcion: "Ej. gimnasios, academias, colegios, alquiler de propiedades: un cliente te paga cada mes.", ventasPorDefecto: false, comprasPorDefecto: false },
+  { clave: "proyectos", titulo: "Trabajo por proyectos o eventos", descripcion: "Ej. constructoras, contratistas, organizadores de eventos: cada cliente es un proyecto con fecha y presupuesto propio.", ventasPorDefecto: true, comprasPorDefecto: false },
 ] as const;
 
 // `reglasSugeridas` se agrega explícito como `undefined` en las plantillas que

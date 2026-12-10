@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { crearClienteBrowser } from "@/lib/supabase/client";
@@ -213,6 +213,19 @@ function UploadForm() {
   const [respaldo, setRespaldo] = useState<{ grupos: GrupoDetectado[]; ediciones: EdicionGrupo[] } | null>(null);
   const [empresaId, setEmpresaId] = useState<string | null>(null);
   const [planActivo, setPlanActivo] = useState<boolean | null>(null);
+  // Copia en ref de modulosExistentes (abajo) -- onArchivoElegido la lee para
+  // armar los destinos por defecto. Si el usuario elige el archivo antes de
+  // que la consulta de abajo termine, leer el STATE ahí adentro usaría el
+  // valor vacío inicial (closure obsoleta, no hay re-render que lo actualice
+  // a tiempo) y la preselección por ?acoplar= nunca encontraba candidatos --
+  // bug real reportado (seguía creando "Membresías (2)" en vez de cargar en
+  // la ya existente). Una ref no depende de un re-render: se actualiza apenas
+  // llega la respuesta, sin importar cuándo se la lea.
+  const modulosExistentesRef = useRef<{ ventas: ModuloExistente[]; compras: ModuloExistente[]; stock: ModuloExistente[] }>({
+    ventas: [],
+    compras: [],
+    stock: [],
+  });
   // Módulos que ya existen en la empresa, por tipo -- para avisar si lo que se está
   // por crear choca con algo que ya tienes (dos fuentes de módulos distintas: el
   // selector por rubro del onboarding y esta carga de Excel no se coordinan solas,
@@ -240,7 +253,9 @@ function UploadForm() {
         else if (tipo === "compras") compras.push({ id: d.id, nombre: d.nombre });
         if (esStock(cols)) stock.push({ id: d.id, nombre: d.nombre });
       }
-      setModulosExistentes({ ventas, compras, stock });
+      const datos = { ventas, compras, stock };
+      modulosExistentesRef.current = datos;
+      setModulosExistentes(datos);
     })();
   }, []);
 
@@ -261,7 +276,7 @@ function UploadForm() {
 
       setGrupos(body.grupos);
       setHojasOmitidas(body.hojasOmitidas ?? []);
-      setEdiciones((body.grupos as GrupoDetectado[]).map((g) => aEdicion(g, modulosExistentes, preferidosIds)));
+      setEdiciones((body.grupos as GrupoDetectado[]).map((g) => aEdicion(g, modulosExistentesRef.current, preferidosIds)));
     } catch {
       setError("No se pudo leer el archivo. Revisa tu conexión e intenta de nuevo.");
     }

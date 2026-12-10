@@ -116,8 +116,8 @@ function NuevoModuloForm() {
         setExistentes(ex);
         const cat = CATEGORIAS_MODULOS.find((c) => c.clave === categoriaInicial);
         const inicial: Record<string, boolean> = {
-          ventas: !ex.ventas,
-          compras: !ex.compras,
+          ventas: !ex.ventas && (cat?.ventasPorDefecto ?? true),
+          compras: !ex.compras && (cat?.comprasPorDefecto ?? true),
           stock: !ex.stock && (cat ? categoriaOfreceStock(cat.clave) : false),
         };
         const reglasIniciales: Record<string, boolean> = {};
