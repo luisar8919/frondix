@@ -94,6 +94,9 @@ function NuevoModuloForm() {
   const [datasetIdsCreados, setDatasetIdsCreados] = useState<string[]>([]);
   const [generandoMuestra, setGenerandoMuestra] = useState(false);
 
+  // Solo al montar: quién es la empresa y si tiene plan activo -- no depende
+  // de qué rubro esté elegido, así que no hace falta repetirlo si el usuario
+  // vuelve atrás y elige otro.
   useEffect(() => {
     const supabase = crearClienteBrowser();
     (async () => {
@@ -101,41 +104,62 @@ function NuevoModuloForm() {
       if (!r.ok) return;
       setEmpresaId(r.empresaId);
       setPlanActivo(await tieneSuscripcionActiva(supabase, r.empresaId));
-
-      if (categoriaInicial) {
-        // Para no duplicar Ventas/Compras/Stock si el Excel (o una sesión
-        // anterior) ya los creó -- el lote recomendado solo ofrece lo que falta.
-        const { data: datasetsCrudos } = await supabase.from("datasets").select("nombre, columnas").eq("empresa_id", r.empresaId);
-        const datasets = (datasetsCrudos ?? []).map((d) => ({ nombre: d.nombre, columnas: d.columnas as Columna[] }));
-        const tipos = datasets.map((d) => tipoModulo(d.columnas.map((c) => c.rol), d.nombre));
-        const ex = {
-          ventas: tipos.includes("ventas"),
-          compras: tipos.includes("compras"),
-          stock: datasets.some((d) => esStock(d.columnas)),
-        };
-        setExistentes(ex);
-        const cat = CATEGORIAS_MODULOS.find((c) => c.clave === categoriaInicial);
-        const inicial: Record<string, boolean> = {
-          ventas: !ex.ventas && (cat?.ventasPorDefecto ?? true),
-          compras: !ex.compras && (cat?.comprasPorDefecto ?? true),
-          stock: !ex.stock && (cat ? categoriaOfreceStock(cat.clave) : false),
-        };
-        const reglasIniciales: Record<string, boolean> = {};
-        for (const p of PLANTILLAS_EXTRA.filter((p) => p.categoria === categoriaInicial)) {
-          inicial[p.clave] = true;
-          if (p.reglasSugeridas) reglasIniciales[p.clave] = true;
-        }
-        setSeleccionLote(inicial);
-        setSeleccionReglas(reglasIniciales);
-        // Preguntas genéricas (no por categoría): fiado/crédito y método de pago
-        // si se va a crear Ventas/Compras, fecha de vencimiento si se va a crear
-        // Stock. Ninguna se marca por defecto -- son rasgos del negocio, no algo
-        // típico de la categoría (a diferencia del resto del lote).
-        const hayPreguntasGenericas = !ex.ventas || !ex.compras || (!ex.stock && (cat ? categoriaOfreceStock(cat.clave) : false));
-        setPreguntasRespondidas(!PREGUNTAS_POR_CATEGORIA[categoriaInicial]?.length && !hayPreguntasGenericas);
-      }
     })();
-  }, [categoriaInicial]);
+  }, []);
+
+  // Recalcula existentes/seleccionLote/preguntasRespondidas para el rubro
+  // ACTUAL -- separado del efecto de arriba (que antes solo miraba
+  // categoriaInicial, el de la URL) para que volver atrás y elegir OTRO rubro
+  // (botón "Atrás" de abajo) recalcule todo de nuevo en vez de quedarse con
+  // la selección del rubro anterior.
+  useEffect(() => {
+    if (!modoLote || !categoria || !empresaId) return;
+    const supabase = crearClienteBrowser();
+    (async () => {
+      // Para no duplicar Ventas/Compras/Stock si el Excel (o una sesión
+      // anterior) ya los creó -- el lote recomendado solo ofrece lo que falta.
+      const { data: datasetsCrudos } = await supabase.from("datasets").select("nombre, columnas").eq("empresa_id", empresaId);
+      const datasets = (datasetsCrudos ?? []).map((d) => ({ nombre: d.nombre, columnas: d.columnas as Columna[] }));
+      const tipos = datasets.map((d) => tipoModulo(d.columnas.map((c) => c.rol), d.nombre));
+      const ex = {
+        ventas: tipos.includes("ventas"),
+        compras: tipos.includes("compras"),
+        stock: datasets.some((d) => esStock(d.columnas)),
+      };
+      setExistentes(ex);
+      const inicial: Record<string, boolean> = {
+        ventas: !ex.ventas && categoria.ventasPorDefecto,
+        compras: !ex.compras && categoria.comprasPorDefecto,
+        stock: !ex.stock && categoriaOfreceStock(categoria.clave),
+      };
+      const reglasIniciales: Record<string, boolean> = {};
+      for (const p of PLANTILLAS_EXTRA.filter((p) => p.categoria === categoria.clave)) {
+        inicial[p.clave] = true;
+        if (p.reglasSugeridas) reglasIniciales[p.clave] = true;
+      }
+      setSeleccionLote(inicial);
+      setSeleccionReglas(reglasIniciales);
+      // Preguntas genéricas (no por categoría): fiado/crédito y método de pago
+      // si se va a crear Ventas/Compras, fecha de vencimiento si se va a crear
+      // Stock. Ninguna se marca por defecto -- son rasgos del negocio, no algo
+      // típico de la categoría (a diferencia del resto del lote).
+      const hayPreguntasGenericas = !ex.ventas || !ex.compras || (!ex.stock && categoriaOfreceStock(categoria.clave));
+      setPreguntasRespondidas(!PREGUNTAS_POR_CATEGORIA[categoria.clave]?.length && !hayPreguntasGenericas);
+    })();
+  }, [modoLote, categoria, empresaId]);
+
+  // "Atrás" desde "Cuéntanos un poco más": vuelve a elegir rubro -- limpia
+  // todo lo que dependía del rubro anterior para que el efecto de arriba
+  // recalcule de cero apenas se elija uno nuevo (si no, quedaría la
+  // selección vieja mezclada con la del rubro nuevo).
+  function volverARubro() {
+    setCategoria(null);
+    setExistentes(null);
+    setPreguntasRespondidas(false);
+    setSeleccionLote({});
+    setSeleccionReglas({});
+    setSeleccionCredito({});
+  }
 
   // Incluye también las plantillas de OTRA categoría que esta categoría
   // pregunta explícitamente (ej. Delivery para stock_local, Mermas para
@@ -374,6 +398,7 @@ function NuevoModuloForm() {
               </label>
             ))}
           <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
+            <button type="button" className="btn btn-fantasma" onClick={volverARubro}>← Atrás</button>
             <button type="button" className="btn btn-primario" onClick={continuarPreguntas}>Continuar</button>
           </div>
         </div>
@@ -436,6 +461,9 @@ function NuevoModuloForm() {
           {error && <p className="alerta alerta-error" role="alert" style={{ marginTop: 10 }}>{error}</p>}
 
           <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-fantasma" onClick={() => setPreguntasRespondidas(false)}>
+              ← Atrás
+            </button>
             <button type="button" className="btn btn-fantasma" onClick={() => setModoLote(false)}>
               Prefiero elegir uno por uno
             </button>
