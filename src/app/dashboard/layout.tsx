@@ -72,7 +72,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
       rolBloqueado ? Promise.resolve(false) : supabase.from("ordenes_compra").select("id").eq("empresa_id", sesion.empresaId).limit(1).then((r) => (r.data?.length ?? 0) > 0),
     ]);
     extras = [
-      hayClientes && { href: "/dashboard/clientes", texto: "Clientes" },
+      // Texto "Historial de clientes" (no solo "Clientes"): nada impide que la
+      // empresa tenga TAMBIÉN un módulo propio literalmente llamado "Clientes"
+      // (ej. una ficha de clientes creada a mano o sugerida por la IA en
+      // "Empezar sin Excel") -- con el mismo texto, el desplegable mostraba 2
+      // entradas idénticas sin forma de distinguirlas (bug real reportado).
+      hayClientes && { href: "/dashboard/clientes", texto: "Historial de clientes" },
       hayProveedores && { href: "/dashboard/proveedores", texto: "Proveedores" },
       hayCotizaciones && { href: "/dashboard/cotizaciones", texto: "Cotizaciones" },
       hayOrdenes && { href: "/dashboard/ordenes-compra", texto: "Órdenes de compra" },

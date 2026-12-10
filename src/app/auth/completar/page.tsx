@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { crearClienteBrowser } from "@/lib/supabase/client";
 import Logo from "@/components/Logo";
@@ -42,6 +42,15 @@ function CompletarForm() {
   const tipo = useSearchParams().get("type");
   const pidePassword = tipo === "invite" || tipo === "recovery";
 
+  // onAuthStateChange dispara de nuevo (TOKEN_REFRESHED, volver a la pestaña,
+  // etc.) mientras el usuario sigue parado en "canal"/"rubro" -- sin este
+  // candado, esa 2da vuelta encontraba el miembro YA creado (onSubmitEmpresa
+  // lo inserta antes de mostrar "canal") y mandaba a /dashboard de una, sin
+  // dejar elegir Excel/rubro ni crear ningún módulo (bug real reportado: "se
+  // pasa automático y carga sin nada"). Una sola decisión de ruta por visita
+  // a la página; de ahí en más la navegación la llevan los botones, no esto.
+  const yaDecidio = useRef(false);
+
   useEffect(() => {
     const supabase = crearClienteBrowser();
     let activo = true;
@@ -53,8 +62,9 @@ function CompletarForm() {
     // avisa recién cuando el cliente terminó de resolver la sesión real (incluido el
     // fragmento, si había uno), así que no hay carrera.
     const { data: { subscription } } = supabase.auth.onAuthStateChange((evento, session) => {
-      if (!activo) return;
+      if (!activo || yaDecidio.current) return;
       if (session?.user) {
+        yaDecidio.current = true;
         supabase.from("miembros").select("empresa_id").eq("user_id", session.user.id).limit(1).single()
           .then(({ data: miembro }) => {
             if (!activo) return;
