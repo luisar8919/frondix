@@ -525,8 +525,8 @@ export async function POST(request: NextRequest) {
   const infosBase = [];
   for (const { grupo, sel } of gruposAImportar) {
     const columnas = columnasEditadas(grupo, sel);
-    const cTipo = sel?.dividir ? columnas.find((c) => c.rol === "tipo_movimiento") : undefined;
-    const division = cTipo ? dividirVentasYCompras(grupo.filas, cTipo.key) : undefined;
+    let cTipo = sel?.dividir ? columnas.find((c) => c.rol === "tipo_movimiento") : undefined;
+    let division = cTipo ? dividirVentasYCompras(grupo.filas, cTipo.key) : undefined;
     if (division && division.sinClasificar.length > 0) {
       const nombre = sel?.nombre?.trim() || grupo.hojas[0];
 
@@ -541,10 +541,11 @@ export async function POST(request: NextRequest) {
         try {
           const clasificaciones = await clasificarVentaCompraConIA(cTipo!.key, division.ventas, division.compras, division.sinClasificar);
           const quedanSinClasificar: Record<string, unknown>[] = [];
+          const divisionActual = division;
           clasificaciones.forEach((tipo, i) => {
-            const fila = division.sinClasificar[i];
-            if (tipo === "venta") division.ventas.push(fila);
-            else if (tipo === "compra") division.compras.push(fila);
+            const fila = divisionActual.sinClasificar[i];
+            if (tipo === "venta") divisionActual.ventas.push(fila);
+            else if (tipo === "compra") divisionActual.compras.push(fila);
             else quedanSinClasificar.push(fila);
           });
           const clasificadasPorIA = division.sinClasificar.length - quedanSinClasificar.length;
@@ -557,7 +558,18 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      if (division.sinClasificar.length > 0) {
+      // Si NINGUNA fila cayó de ningún lado (ni venta ni compra, ni con la
+      // ayuda de Gemini), la columna "Tipo" casi seguro no es un indicador de
+      // venta/compra sino otra cosa (ej. "Tipo" de membresía/plan/producto)
+      // que el detector de encabezados confundió -- seguir "dividiendo" acá
+      // solo tira TODAS las filas al tacho con un aviso fácil de pasar por
+      // alto (bug real reportado: un Excel entero cargaba con 0 registros).
+      // Se abandona el split para este grupo y se carga como una sola tabla.
+      if (division.ventas.length === 0 && division.compras.length === 0) {
+        avisos.push(`"${nombre}" no se dividió en Ventas y Compras: la columna "${cTipo!.label}" no decía cuál era cuál, así que se cargó todo en un solo módulo.`);
+        cTipo = undefined;
+        division = undefined;
+      } else if (division.sinClasificar.length > 0) {
         avisos.push(`${division.sinClasificar.length} fila(s) de "${nombre}" no decían claramente si eran venta o compra y se dejaron fuera.`);
       }
     }
