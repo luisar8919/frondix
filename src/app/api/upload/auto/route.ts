@@ -833,7 +833,24 @@ export async function POST(request: NextRequest) {
         ? [...columnas, { key: "cliente", label: "Cliente", tipo: "texto" as const, rol: "cliente" as const, sospechosa: false }]
         : columnas;
 
-    const r = await crearOAcoplar(supabase, empresaId, sel?.destinoNormal, nombreDataset, columnasFinal, grupo.filas, avisos);
+    // destinoNormal es lo único que el cliente llena cuando arma la selección
+    // SIN dividir -- pero si el cliente SÍ armó un split (dividir/separar) y
+    // este grupo cayó acá porque el safety-net de arriba lo abandonó (ninguna
+    // fila clasificó como venta/compra real), destinoNormal se quedó en
+    // "nuevo" aunque destinoVentas/destinoCompras ya apuntaran a un módulo
+    // existente -- bug real reportado (seguía creando "Membresías (2)" en vez
+    // de cargar en la Membresías ya creada). Se usa el que de verdad apunte a
+    // un módulo existente, según el tipo real de esta tabla.
+    const esNuevoLocal = (d?: string) => !d || d === "nuevo";
+    const destinoSingle = !esNuevoLocal(sel?.destinoNormal)
+      ? sel!.destinoNormal
+      : info.tipo === "ventas" && !esNuevoLocal(sel?.destinoVentas)
+        ? sel!.destinoVentas
+        : info.tipo === "compras" && !esNuevoLocal(sel?.destinoCompras)
+          ? sel!.destinoCompras
+          : sel?.destinoNormal;
+
+    const r = await crearOAcoplar(supabase, empresaId, destinoSingle, nombreDataset, columnasFinal, grupo.filas, avisos);
     if ("error" in r) return NextResponse.json({ error: r.error, creadosHastaAhora: creados }, { status: 500 });
     creados.push({ datasetId: r.datasetId, nombre: r.nombre, hojas: grupo.hojas, filasImportadas: r.filasImportadas });
 
