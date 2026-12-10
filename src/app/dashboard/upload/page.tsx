@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { crearClienteBrowser } from "@/lib/supabase/client";
 import { tieneSuscripcionActiva } from "@/lib/suscripcion";
 import { empresaDelUsuario } from "@/lib/sesion";
@@ -58,14 +58,25 @@ interface ModuloExistente {
   nombre: string;
 }
 
-// Siempre "nuevo" por defecto -- aunque haya una sola coincidencia estructural
-// (ej. un módulo de Ventas ya existente), no se puede saber si son el MISMO
-// negocio o dos negocios distintos con la misma forma de tabla. Cargar en un
-// módulo existente por accidente mezcla datos de golpe; crear uno nuevo de
-// más se borra en 2 clics. El usuario sigue pudiendo elegir "Cargar en X" a
-// mano con el selector.
-function destinoPorDefecto(_lista: ModuloExistente[]): string {
-  return "nuevo";
+// "nuevo" por defecto -- aunque haya una sola coincidencia estructural (ej. un
+// módulo de Ventas ya existente), no se puede saber si son el MISMO negocio o
+// dos negocios distintos con la misma forma de tabla. Cargar en un módulo
+// existente por accidente mezcla datos de golpe; crear uno nuevo de más se
+// borra en 2 clics. El usuario sigue pudiendo elegir "Cargar en X" a mano con
+// el selector.
+//
+// Única excepción: `preferidosIds` trae los módulos que ACABAN de crearse en
+// el mismo onboarding (ver ?acoplar= en UploadForm, que llega desde el "¿Tienes
+// un Excel?" de /dashboard/modulos/nuevo) -- ahí sí sabemos con certeza que es
+// el mismo negocio, así que se preselecciona ese en vez de "nuevo" (si hay
+// varios candidatos del mismo tipo, se prioriza el de nombre igual al de esta
+// hoja). Evita el duplicado real reportado ("Membresías (2)" en vez de cargar
+// en la "Membresías" vacía que ya existía).
+function destinoPorDefecto(lista: ModuloExistente[], preferidosIds: Set<string>, nombreGrupo: string): string {
+  const candidatos = lista.filter((m) => preferidosIds.has(m.id));
+  if (candidatos.length === 0) return "nuevo";
+  const exacto = candidatos.find((m) => m.nombre.trim().toLowerCase() === nombreGrupo.trim().toLowerCase());
+  return (exacto ?? candidatos[0]).id;
 }
 
 // Selector "Crear un módulo nuevo" vs "Cargar en <módulo ya existente>" --
@@ -113,7 +124,8 @@ const pareceStock = (hojas: string[]) => hojas.find((h) => /stock|inventario/i.t
 
 const aEdicion = (
   g: GrupoDetectado,
-  existentes: { ventas: ModuloExistente[]; compras: ModuloExistente[]; stock: ModuloExistente[] }
+  existentes: { ventas: ModuloExistente[]; compras: ModuloExistente[]; stock: ModuloExistente[] },
+  preferidosIds: Set<string>
 ): EdicionGrupo => {
   const roles = g.columnas.map((c) => c.rol);
   const tieneTipo = roles.includes("tipo_movimiento");
@@ -156,16 +168,30 @@ const aEdicion = (
     // explícito: "que se acoplara a los ya existentes... si no existieran, los
     // crearía con la estructura propuesta".
     destinoNormal: !dividir && !separar
-      ? tipo === "ventas" ? destinoPorDefecto(existentes.ventas) : tipo === "compras" ? destinoPorDefecto(existentes.compras) : "nuevo"
+      ? tipo === "ventas" ? destinoPorDefecto(existentes.ventas, preferidosIds, g.nombreSugerido)
+        : tipo === "compras" ? destinoPorDefecto(existentes.compras, preferidosIds, g.nombreSugerido)
+          : "nuevo"
       : "nuevo",
-    destinoVentas: dividir || separar ? destinoPorDefecto(existentes.ventas) : "nuevo",
-    destinoCompras: dividir || separar ? destinoPorDefecto(existentes.compras) : "nuevo",
-    destinoStock: crearStock ? destinoPorDefecto(existentes.stock) : "nuevo",
+    destinoVentas: dividir || separar ? destinoPorDefecto(existentes.ventas, preferidosIds, g.nombreSugerido) : "nuevo",
+    destinoCompras: dividir || separar ? destinoPorDefecto(existentes.compras, preferidosIds, g.nombreSugerido) : "nuevo",
+    destinoStock: crearStock ? destinoPorDefecto(existentes.stock, preferidosIds, g.nombreSugerido) : "nuevo",
   };
 };
 
 export default function UploadPage() {
+  return (
+    <Suspense fallback={null}>
+      <UploadForm />
+    </Suspense>
+  );
+}
+
+function UploadForm() {
   const router = useRouter();
+  // Módulos recién creados por el onboarding ("¿Tienes un Excel?", ver
+  // /dashboard/modulos/nuevo) -- si una hoja de este Excel clasifica igual
+  // que uno de esos, se preselecciona como destino en vez de "nuevo".
+  const preferidosIds = new Set((useSearchParams().get("acoplar") ?? "").split(",").filter(Boolean));
   const [archivo, setArchivo] = useState<File | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -175,6 +201,16 @@ export default function UploadPage() {
   const [pestanaActiva, setPestanaActiva] = useState(0);
   const [sugiriendoIA, setSugiriendoIA] = useState<number | null>(null);
   const [resultado, setResultado] = useState<{ tablas: ModuloCreado[]; avisos?: string[] } | null>(null);
+  // Vista previa de cada módulo recién creado (hasta 5 filas, con el nombre
+  // real de cada columna) -- incluye tablas maestras de Clientes/Categorías
+  // que el servidor crea solas, para que nunca sean una sorpresa (ver
+  // "Deshacer todo" más abajo, por si alguna no hacía falta).
+  const [muestras, setMuestras] = useState<Record<string, { columnas: Columna[]; filas: Record<string, unknown>[] }>>({});
+  const [deshaciendo, setDeshaciendo] = useState(false);
+  // Copia de grupos/ediciones justo antes de limpiarlos al crear -- "Deshacer
+  // todo" los repone para volver a la pantalla de revisar/editar con los
+  // mismos datos, en vez de mandar a elegir el archivo de cero otra vez.
+  const [respaldo, setRespaldo] = useState<{ grupos: GrupoDetectado[]; ediciones: EdicionGrupo[] } | null>(null);
   const [empresaId, setEmpresaId] = useState<string | null>(null);
   const [planActivo, setPlanActivo] = useState<boolean | null>(null);
   // Módulos que ya existen en la empresa, por tipo -- para avisar si lo que se está
@@ -225,7 +261,7 @@ export default function UploadPage() {
 
       setGrupos(body.grupos);
       setHojasOmitidas(body.hojasOmitidas ?? []);
-      setEdiciones((body.grupos as GrupoDetectado[]).map((g) => aEdicion(g, modulosExistentes)));
+      setEdiciones((body.grupos as GrupoDetectado[]).map((g) => aEdicion(g, modulosExistentes, preferidosIds)));
     } catch {
       setError("No se pudo leer el archivo. Revisa tu conexión e intenta de nuevo.");
     }
@@ -329,7 +365,9 @@ export default function UploadPage() {
             ]
           : body.avisos,
       });
+      setRespaldo(grupos ? { grupos, ediciones } : null);
       setGrupos(null);
+      cargarMuestras(body.tablas ?? []);
       // La barra (Módulos) y cualquier otra cosa que el layout calculó en el
       // servidor quedan congeladas en lo que había ANTES de esta carga -- Next.js
       // no vuelve a correr un layout compartido en navegaciones del lado del
@@ -342,6 +380,61 @@ export default function UploadPage() {
         : "No se pudo conectar con el servidor. Revisa tu conexión e intenta de nuevo.");
     } finally {
       setCargando(false);
+    }
+  }
+
+  // Trae hasta 5 filas reales de cada módulo recién creado (incluidas las
+  // tablas maestras de Clientes/Categorías que el servidor arma solo) para
+  // que "Listo: se crearon N módulos" no sea una lista de nombres a ciegas.
+  // Mejor esfuerzo: si alguna consulta falla, esa tarjeta se ve sin muestra
+  // en vez de romper toda la pantalla de resultado.
+  async function cargarMuestras(tablas: ModuloCreado[]) {
+    const supabase = crearClienteBrowser();
+    const entradas = await Promise.all(
+      tablas.map(async (t) => {
+        const [{ data: ds }, { data: regs }] = await Promise.all([
+          supabase.from("datasets").select("columnas").eq("id", t.datasetId).single(),
+          supabase.from("records").select("data").eq("dataset_id", t.datasetId).limit(5),
+        ]);
+        if (!ds) return null;
+        return [t.datasetId, { columnas: ds.columnas as Columna[], filas: (regs ?? []).map((r) => r.data as Record<string, unknown>) }] as const;
+      })
+    );
+    setMuestras(Object.fromEntries(entradas.filter((e): e is NonNullable<typeof e> => e !== null)));
+  }
+
+  // "No quedó como esperaba": borra TODO lo que esta carga acaba de crear
+  // (incluidas las tablas maestras de Clientes/Categorías) y vuelve a la
+  // pantalla de revisar/editar con los mismos datos, para ajustar destino o
+  // columnas y reintentar -- reusa el DELETE de un solo módulo que ya existe
+  // (con confirmar:true), nunca se inventó borrado en lote nuevo.
+  async function deshacerTodo() {
+    if (!resultado) return;
+    setDeshaciendo(true);
+    setError(null);
+    try {
+      for (const t of resultado.tablas) {
+        const res = await fetch(`/api/datasets/${t.datasetId}`, {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ confirmar: true }),
+        });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          setError(body.error ?? `No se pudo deshacer "${t.nombre}". Lo demás ya se borró; revisa qué quedó desde "Módulos".`);
+          return;
+        }
+      }
+      setResultado(null);
+      setMuestras({});
+      if (respaldo) {
+        setGrupos(respaldo.grupos);
+        setEdiciones(respaldo.ediciones);
+      }
+      setRespaldo(null);
+      router.refresh();
+    } finally {
+      setDeshaciendo(false);
     }
   }
 
@@ -725,15 +818,47 @@ export default function UploadPage() {
               {resultado.avisos.map((a, i) => <p key={i} className="alerta alerta-aviso">{a}</p>)}
             </div>
           )}
-          <div className="grilla-tablas" style={{ marginTop: 14 }}>
-            {resultado.tablas.map((t) => (
-              <Link key={t.datasetId} href={`/dashboard/${t.datasetId}`} className="tarjeta tarjeta-tabla">
-                <h3>{t.nombre}</h3>
-                <p className="suave pequeno" style={{ margin: 0 }}>
-                  {t.filasImportadas} filas, de: {t.hojas.join(", ")}
-                </p>
-              </Link>
-            ))}
+          <p className="suave pequeno" style={{ marginTop: 10 }}>
+            Esto incluye las tablas que el sistema arma solo para Clientes/Categorías cuando hacen falta, no solo las
+            que configuraste arriba -- revísalas antes de seguir.
+          </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 14 }}>
+            {resultado.tablas.map((t) => {
+              const m = muestras[t.datasetId];
+              return (
+                <div key={t.datasetId} className="tarjeta tarjeta-tabla">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
+                    <h3 style={{ margin: 0 }}>{t.nombre}</h3>
+                    <Link href={`/dashboard/${t.datasetId}`} className="pequeno">Abrir módulo →</Link>
+                  </div>
+                  <p className="suave pequeno" style={{ margin: "4px 0 10px" }}>
+                    {t.filasImportadas} filas{t.hojas.length > 0 ? `, de: ${t.hojas.join(", ")}` : " (tabla creada automáticamente)"}
+                  </p>
+                  {m && m.filas.length > 0 && (
+                    <div className="tabla-envoltura" style={{ maxHeight: 220 }}>
+                      <table>
+                        <thead>
+                          <tr>{m.columnas.map((c) => <th key={c.key}>{c.label || c.key}</th>)}</tr>
+                        </thead>
+                        <tbody>
+                          {m.filas.map((f, i) => (
+                            <tr key={i}>{m.columnas.map((c) => <td key={c.key}>{String(f[c.key] ?? "")}</td>)}</tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {error && <p className="alerta alerta-error" role="alert" style={{ marginTop: 14 }}>{error}</p>}
+
+          <div className="centrado" style={{ marginTop: 16 }}>
+            <button type="button" className="btn btn-fantasma" onClick={deshacerTodo} disabled={deshaciendo}>
+              {deshaciendo ? "Deshaciendo..." : "No quedó bien -- deshacer todo y volver a revisar"}
+            </button>
           </div>
         </div>
       )}

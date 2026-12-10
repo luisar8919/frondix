@@ -212,7 +212,9 @@ function NuevoModuloForm() {
   }
 
   function irASubirExcel() {
-    router.push("/dashboard/upload");
+    // ?acoplar= -- deja que /dashboard/upload preseleccione estos módulos como
+    // destino en vez de "crear nuevo" por defecto (ver destinoPorDefecto ahí).
+    router.push(`/dashboard/upload?acoplar=${datasetIdsCreados.join(",")}`);
   }
 
   function omitirDatosDeMuestra() {
