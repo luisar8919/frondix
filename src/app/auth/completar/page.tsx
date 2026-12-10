@@ -29,26 +29,26 @@ export default function CompletarPage() {
 
 function CompletarForm() {
   const [cargando, setCargando] = useState(true);
-  const [paso, setPaso] = useState<"empresa" | "password" | "canal" | "rubro" | null>(null);
+  const [paso, setPaso] = useState<"empresa" | "password" | "rubro" | null>(null);
   const [nombreEmpresa, setNombreEmpresa] = useState("");
   const [telefono, setTelefono] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
-  // Paso "canal"/"rubro": nacen recién al crear la empresa (ver onSubmitEmpresa),
-  // antes no hay empresaId ni tiene sentido preguntar nada de esto.
+  // Paso "rubro": nace recién al crear la empresa (ver onSubmitEmpresa), antes
+  // no hay empresaId ni tiene sentido preguntar nada de esto.
   const [empresaId, setEmpresaId] = useState<string | null>(null);
   const router = useRouter();
   const tipo = useSearchParams().get("type");
   const pidePassword = tipo === "invite" || tipo === "recovery";
 
   // onAuthStateChange dispara de nuevo (TOKEN_REFRESHED, volver a la pestaña,
-  // etc.) mientras el usuario sigue parado en "canal"/"rubro" -- sin este
-  // candado, esa 2da vuelta encontraba el miembro YA creado (onSubmitEmpresa
-  // lo inserta antes de mostrar "canal") y mandaba a /dashboard de una, sin
-  // dejar elegir Excel/rubro ni crear ningún módulo (bug real reportado: "se
-  // pasa automático y carga sin nada"). Una sola decisión de ruta por visita
-  // a la página; de ahí en más la navegación la llevan los botones, no esto.
+  // etc.) mientras el usuario sigue parado en "rubro" -- sin este candado, esa
+  // 2da vuelta encontraba el miembro YA creado (onSubmitEmpresa lo inserta
+  // antes de mostrar "rubro") y mandaba a /dashboard de una, sin dejar elegir
+  // rubro ni crear ningún módulo (bug real reportado: "se pasa automático y
+  // carga sin nada"). Una sola decisión de ruta por visita a la página; de
+  // ahí en más la navegación la llevan los botones, no esto.
   const yaDecidio = useRef(false);
 
   useEffect(() => {
@@ -105,14 +105,16 @@ function CompletarForm() {
     setEnviando(false);
     if (!res.ok) return setError(body.error ?? "No se pudo crear la empresa");
     setEmpresaId(body.empresa.id);
-    setPaso("canal");
+    setPaso("rubro");
   }
 
   // Manda al selector de módulos ya filtrado por el rubro elegido -- de ahí en
   // más, las preguntas (fiado, método de pago, delivery, mesas) y el catálogo
   // de módulos/automatizaciones los hace dashboard/modulos/nuevo (ver
   // ?categoria en ese archivo), que YA crea Ventas/Compras como parte del
-  // lote. Antes este paso los creaba de una, sin preguntar nada -- eso dejaba
+  // lote, y recién AHÍ (con la estructura lista) pregunta si hay un Excel con
+  // los datos o si conviene ver datos de muestra -- nunca antes. Antes este
+  // paso los creaba de una, sin preguntar nada -- eso dejaba
   // "existentes.ventas"/"existentes.compras" en true apenas se llegaba a esa
   // pantalla, y las preguntas genéricas (gateadas por `!existentes?.ventas`)
   // nunca se mostraban en una cuenta nueva real.
@@ -141,20 +143,7 @@ function CompletarForm() {
       </header>
       <main className="auth-centro">
         <div className="tarjeta tarjeta-elevada auth-tarjeta">
-          {paso === "canal" ? (
-            <>
-              <h1>Ya casi</h1>
-              <p className="suave">¿Tienes un Excel con la información que ya manejas, o empezamos las tablas desde cero?</p>
-              <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 14 }}>
-                <button type="button" className="btn btn-primario btn-grande btn-bloque" onClick={() => (window.location.href = "/dashboard/upload")}>
-                  Tengo un Excel
-                </button>
-                <button type="button" className="btn btn-secundario btn-grande btn-bloque" onClick={() => setPaso("rubro")}>
-                  Empezar desde cero
-                </button>
-              </div>
-            </>
-          ) : paso === "rubro" ? (
+          {paso === "rubro" ? (
             <>
               <h1>Ya casi</h1>
               <p className="suave">¿A qué rubro perteneces? Según eso te sugerimos las tablas que te podrían servir.</p>
@@ -175,9 +164,6 @@ function CompletarForm() {
               </div>
               <button type="button" className="btn btn-fantasma btn-bloque" style={{ marginTop: 14 }} onClick={() => (window.location.href = "/dashboard")} disabled={enviando}>
                 {enviando ? "Creando tus módulos..." : "Ninguna de estas, prefiero elegir después"}
-              </button>
-              <button type="button" className="btn btn-fantasma btn-bloque" style={{ marginTop: 6 }} onClick={() => setPaso("canal")} disabled={enviando}>
-                ← Atrás
               </button>
             </>
           ) : paso === "password" ? (

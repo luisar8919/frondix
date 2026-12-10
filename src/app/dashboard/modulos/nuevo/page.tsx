@@ -87,6 +87,12 @@ function NuevoModuloForm() {
   // Ventas/Compras de cero (fiado/crédito, ver más abajo) -- si no hay ninguna
   // de las dos, pasa directo al checklist igual que antes.
   const [preguntasRespondidas, setPreguntasRespondidas] = useState(false);
+  // Paso final, solo en modo lote (llegando del onboarding): la estructura ya
+  // quedó creada, ahora se pregunta por el Excel -- nunca antes, para que la
+  // primera pregunta real sea sobre el negocio, no sobre un archivo.
+  const [pasoDatos, setPasoDatos] = useState(false);
+  const [datasetIdsCreados, setDatasetIdsCreados] = useState<string[]>([]);
+  const [generandoMuestra, setGenerandoMuestra] = useState(false);
 
   useEffect(() => {
     const supabase = crearClienteBrowser();
@@ -196,11 +202,39 @@ function NuevoModuloForm() {
       const body = await res.json();
       if (!res.ok) return setError(body.error ?? "No se pudieron crear los módulos");
       router.refresh(); // el layout (desplegable "Módulos") quedaría desactualizado si no
-      router.push("/dashboard");
+      setDatasetIdsCreados((body.datasets as { id: string }[]).map((d) => d.id));
+      setPasoDatos(true);
     } catch {
       setError("No se pudo conectar con el servidor. Revisa tu conexión e intenta de nuevo.");
     } finally {
       setCreandoLote(false);
+    }
+  }
+
+  function irASubirExcel() {
+    router.push("/dashboard/upload");
+  }
+
+  function omitirDatosDeMuestra() {
+    router.push("/dashboard");
+  }
+
+  async function usarDatosDeMuestra() {
+    setGenerandoMuestra(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/datasets/datos-muestra", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ datasetIds: datasetIdsCreados }),
+      });
+      const body = await res.json();
+      if (!res.ok) return setError(body.error ?? "No se pudieron generar los datos de muestra");
+      router.push("/dashboard");
+    } catch {
+      setError("No se pudo conectar con el servidor. Revisa tu conexión e intenta de nuevo.");
+    } finally {
+      setGenerandoMuestra(false);
     }
   }
 
@@ -343,7 +377,7 @@ function NuevoModuloForm() {
         </div>
       )}
 
-      {categoria && !elegida && modoLote && existentes && preguntasRespondidas && (
+      {categoria && !elegida && modoLote && existentes && preguntasRespondidas && !pasoDatos && (
         <div className="tarjeta" style={{ maxWidth: 560 }}>
           <h2 style={{ fontSize: 20, marginTop: 0 }}>Recomendados para tu negocio</h2>
           <p className="suave pequeno">
@@ -421,6 +455,30 @@ function NuevoModuloForm() {
                     ) && planActivo === false
                     ? "Activar prueba gratis y crear"
                     : `Crear ${Object.entries(seleccionLote).filter(([clave, marcado]) => marcado && !CLAVES_LOTE_NO_SON_MODULO.has(clave)).length} módulo(s)`}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {pasoDatos && (
+        <div className="tarjeta" style={{ maxWidth: 560 }}>
+          <h2 style={{ fontSize: 20, marginTop: 0 }}>Ya está la estructura</h2>
+          <p className="suave pequeno">
+            ¿Tienes un Excel con esta información? Si no, te llenamos con datos de muestra para que veas cómo funciona
+            la plataforma -- los borras cuando quieras y cargas los tuyos.
+          </p>
+
+          {error && <p className="alerta alerta-error" role="alert" style={{ marginTop: 10 }}>{error}</p>}
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 14 }}>
+            <button type="button" className="btn btn-primario btn-grande btn-bloque" onClick={irASubirExcel} disabled={generandoMuestra}>
+              Sí, tengo un Excel
+            </button>
+            <button type="button" className="btn btn-secundario btn-grande btn-bloque" onClick={usarDatosDeMuestra} disabled={generandoMuestra}>
+              {generandoMuestra ? "Generando datos de muestra..." : "No, muéstrame datos de muestra"}
+            </button>
+            <button type="button" className="btn btn-fantasma btn-bloque" onClick={omitirDatosDeMuestra} disabled={generandoMuestra}>
+              Prefiero cargarlos yo mismo, sin muestra
             </button>
           </div>
         </div>

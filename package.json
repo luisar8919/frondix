@@ -10,6 +10,7 @@
     "test:buscar": "node scripts/test-buscar.mjs",
     "test:calendario": "node scripts/test-calendario.mjs",
     "test:clientes": "node scripts/test-clientes.mjs",
+    "test:datos-muestra": "node scripts/test-datos-muestra.mjs",
     "test:datos-reportes": "node scripts/test-datos-reportes.mjs",
     "test:divisor": "node scripts/test-divisor.mjs",
     "test:enlaces": "node scripts/test-enlaces.mjs",
@@ -25,7 +26,7 @@
     "test:seguimiento": "node scripts/test-seguimiento.mjs",
     "test:sin-encabezado": "node scripts/test-sin-encabezado.mjs",
     "test:stock": "node scripts/test-stock.mjs",
-    "test": "npm run test:parser && npm run test:agrupar-hojas && npm run test:buscar && npm run test:calendario && npm run test:clientes && npm run test:datos-reportes && npm run test:divisor && npm run test:enlaces && npm run test:estructura && npm run test:patrones-recomendacion && npm run test:permisos && npm run test:plantillas-reporte && npm run test:proveedores && npm run test:recetas && npm run test:reglas && npm run test:reportes && npm run test:roles && npm run test:seguimiento && npm run test:sin-encabezado && npm run test:stock",
+    "test": "npm run test:parser && npm run test:agrupar-hojas && npm run test:buscar && npm run test:calendario && npm run test:clientes && npm run test:datos-muestra && npm run test:datos-reportes && npm run test:divisor && npm run test:enlaces && npm run test:estructura && npm run test:patrones-recomendacion && npm run test:permisos && npm run test:plantillas-reporte && npm run test:proveedores && npm run test:recetas && npm run test:reglas && npm run test:reportes && npm run test:roles && npm run test:seguimiento && npm run test:sin-encabezado && npm run test:stock",
     "enviar-resumen": "node scripts/enviar-resumen-semanal.mjs"
   },
   "dependencies": {
