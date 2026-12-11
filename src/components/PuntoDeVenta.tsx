@@ -832,7 +832,7 @@ export default function PuntoDeVenta() {
       {!cargando && !error && ventasDatasetId && (
         <div className="no-imprimir" style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "flex-start" }}>
           <div style={{ flex: "2 1 400px", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 10 }}>
-            {productos.length === 0 && <p className="suave">El Stock enlazado todavía no tiene productos cargados.</p>}
+            {productos.length === 0 && <p className="suave">El módulo enlazado (Stock, Menú o Servicios) todavía no tiene productos cargados.</p>}
             {productos.map((p) => {
               // 3 casos, en este orden:
               // 1) Servicio sin receta de insumos -- "sin stock" es solo un
