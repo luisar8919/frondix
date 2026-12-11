@@ -79,7 +79,14 @@ export async function GET(req: NextRequest) {
 
         if (cEstado && opcionVencida && opcionActiva) {
           const estadoActual = r.data[cEstado.key];
-          if (estadoActual !== opcionCancelada) {
+          // Plantillas con más de 3 opciones (ej. Equipos prestados: Prestado/
+          // Vencido/Devuelto/Cancelado) tienen OTROS estados terminales además
+          // de "cancelada" (ej. "Devuelto") -- nunca tocar una fila cuyo estado
+          // actual no sea ni el activo ni el vencido: cualquier otra cosa es una
+          // decisión manual (cancelado, devuelto, finalizado...) y el cron no
+          // debe revertirla. Una fila sin estado (nunca seteado) sí se clasifica.
+          const esTerminalManual = !!estadoActual && estadoActual !== opcionActiva && estadoActual !== opcionVencida;
+          if (!esTerminalManual) {
             const deseado = dias < 0 ? opcionVencida : opcionActiva;
             if (estadoActual !== deseado) {
               await supabase.from("records").update({ data: { ...r.data, [cEstado.key]: deseado } }).eq("id", r.id);

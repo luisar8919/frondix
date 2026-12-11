@@ -407,7 +407,7 @@ export function plantillaAlquilerEquipos(): Columna[] {
     // engancha gratis con el cron de vencimientos (producto + fecha_vencimiento),
     // avisando cuando un equipo prestado no se devolvió a tiempo.
     { key: "fecha_devolucion", label: "Fecha de devolución", tipo: "fecha", rol: "fecha_vencimiento", sospechosa: false },
-    { key: "estado", label: "Estado", tipo: "texto", rol: "estado", sospechosa: false, opcionesFijas: ["Prestado", "Devuelto", "Cancelado"] },
+    { key: "estado", label: "Estado", tipo: "texto", rol: "estado", sospechosa: false, opcionesFijas: ["Prestado", "Vencido", "Devuelto", "Cancelado"] },
   ];
 }
 
