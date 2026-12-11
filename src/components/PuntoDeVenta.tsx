@@ -120,7 +120,6 @@ export default function PuntoDeVenta() {
   const [tipoComprobante, setTipoComprobante] = useState<"nota_venta" | "boleta" | "factura">("nota_venta");
   const [clienteDocNumero, setClienteDocNumero] = useState("");
   const [clienteDocNombre, setClienteDocNombre] = useState("");
-  const [buscandoDocumento, setBuscandoDocumento] = useState(false);
   const [emitiendoComprobante, setEmitiendoComprobante] = useState(false);
   // Delivery: clasificación de la venta, independiente del tipo de comprobante
   // -- solo pide la dirección y lo marca, sin agregar ningún cargo automático.
@@ -526,26 +525,6 @@ export default function PuntoDeVenta() {
   // haya o no división de cuenta.
   const totalDe = (lineas: LineaCarrito[]) => lineas.reduce((s, l) => s + l.cantidad * l.precioUnitario, 0) * factorDescuento;
 
-  // Autocompleta el nombre del cliente a partir de su DNI/RUC (apis.net.pe,
-  // ver /api/documento/consultar) -- no es obligatorio usarlo, el cajero
-  // puede escribir el nombre a mano si prefiere o si la consulta falla.
-  async function buscarDocumento() {
-    const numero = clienteDocNumero.trim();
-    if (!numero) return;
-    setBuscandoDocumento(true);
-    setMensaje(null);
-    const tipo = numero.length === 11 ? "ruc" : "dni";
-    try {
-      const res = await fetch(`/api/documento/consultar?tipo=${tipo}&numero=${numero}`);
-      const body = await res.json();
-      if (!res.ok) { setMensaje({ tipo: "error", texto: body.error ?? "No se pudo consultar el documento" }); return; }
-      setClienteDocNombre(body.nombre ?? "");
-      setCliente(body.nombre ?? cliente);
-    } finally {
-      setBuscandoDocumento(false);
-    }
-  }
-
   // `subset`: ausente = cobra TODO el carrito (flujo de siempre); presente =
   // "Cobrar seleccionadas" (separación de cuentas), cobra solo esas líneas y
   // deja el resto del carrito abierto en la misma mesa.
@@ -934,9 +913,6 @@ export default function PuntoDeVenta() {
                   aria-label="Documento del cliente"
                   style={{ width: 120 }}
                 />
-                <button type="button" className="btn btn-fantasma" disabled={buscandoDocumento || !clienteDocNumero.trim()} onClick={buscarDocumento}>
-                  {buscandoDocumento ? "Buscando..." : "Buscar"}
-                </button>
                 <input
                   value={clienteDocNombre}
                   onChange={(e) => setClienteDocNombre(e.target.value)}

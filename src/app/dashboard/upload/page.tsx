@@ -692,35 +692,37 @@ function UploadForm() {
                   cuentan (la cantidad empieza en 0), o <strong>Servicios</strong> si son membresías, planes o
                   cualquier cosa que no se cuenta como inventario (trae el precio que ya está en esta tabla).
                 </p>
-                <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-                  <button
-                    type="button"
-                    className={`btn ${ed.catalogo === "stock" ? "btn-primario" : "btn-secundario"}`}
-                    style={{ padding: "4px 14px" }}
-                    onClick={() => cambiarGrupo(pestanaActiva, { catalogo: ed.catalogo === "stock" ? "" : "stock" })}
+                <div className="campo" style={{ margin: "10px 0 0", maxWidth: 380 }}>
+                  <select
+                    value={ed.catalogo === "stock" ? `stock:${ed.destinoStock}` : ed.catalogo === "servicios" ? `servicios:${ed.destinoServicios}` : ""}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (!v) { cambiarGrupo(pestanaActiva, { catalogo: "" }); return; }
+                      const [tipo, destino] = v.split(":");
+                      if (tipo === "stock") cambiarGrupo(pestanaActiva, { catalogo: "stock", destinoStock: destino });
+                      else cambiarGrupo(pestanaActiva, { catalogo: "servicios", destinoServicios: destino });
+                    }}
                   >
-                    {ed.catalogo === "stock" ? "✓ Productos (Stock)" : "+ Productos (Stock)"}
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn ${ed.catalogo === "servicios" ? "btn-primario" : "btn-secundario"}`}
-                    style={{ padding: "4px 14px" }}
-                    onClick={() => cambiarGrupo(pestanaActiva, { catalogo: ed.catalogo === "servicios" ? "" : "servicios" })}
-                  >
-                    {ed.catalogo === "servicios" ? "✓ Servicios" : "+ Servicios"}
-                  </button>
+                    <option value="">No crear catálogo</option>
+                    <optgroup label="Productos (Stock)">
+                      <option value="stock:nuevo">Crear un módulo nuevo de Stock</option>
+                      {modulosExistentes.stock.map((m) => (
+                        <option key={m.id} value={`stock:${m.id}`}>Cargar en &quot;{m.nombre}&quot;</option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Servicios">
+                      <option value="servicios:nuevo">Crear un módulo nuevo de Servicios</option>
+                      {modulosExistentes.servicios.map((m) => (
+                        <option key={m.id} value={`servicios:${m.id}`}>Cargar en &quot;{m.nombre}&quot;</option>
+                      ))}
+                    </optgroup>
+                  </select>
                 </div>
-                {ed.catalogo === "stock" && (
-                  <SelectorDestino etiqueta="Stock" lista={modulosExistentes.stock} valor={ed.destinoStock} onChange={(v) => cambiarGrupo(pestanaActiva, { destinoStock: v })} />
-                )}
                 {ed.catalogo === "stock" && ed.destinoStock === "nuevo" && (
                   <p className="suave pequeno" style={{ marginTop: 8 }}>
                     💡 Después de crearlo, entra a ese módulo y marca desde cuántas unidades quieres que Frondix te
                     avise antes de que se te agote un producto.
                   </p>
-                )}
-                {ed.catalogo === "servicios" && (
-                  <SelectorDestino etiqueta="Servicios" lista={modulosExistentes.servicios} valor={ed.destinoServicios} onChange={(v) => cambiarGrupo(pestanaActiva, { destinoServicios: v })} />
                 )}
               </div>
             )}

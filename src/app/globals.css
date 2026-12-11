@@ -92,6 +92,7 @@ input:focus, select:focus, textarea:focus {
 }
 input::placeholder { color: #8a978f; }
 input[type="checkbox"] { width: 18px; min-height: 18px; height: 18px; padding: 0; accent-color: var(--verde-600); flex: none; margin-top: 2px; }
+input[type="radio"] { width: 18px; min-height: 18px; height: 18px; padding: 0; accent-color: var(--verde-600); flex: none; margin-top: 2px; border-radius: 50%; }
 input[type="file"] { padding: 14px; background: var(--verde-50); border: 2px dashed var(--verde-200); cursor: pointer; }
 input[type="file"]:hover { border-color: var(--verde-500); }
 .campo { margin-bottom: 16px; }
