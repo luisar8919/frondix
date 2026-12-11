@@ -20,6 +20,11 @@ interface LineaCarrito {
   // "_insumos_override" al cobrar, y pisa a la receta fija del ítem solo
   // para esta venta.
   insumosOverride?: string;
+  // Fecha de vencimiento de ESTA línea (ej. cuándo vence una membresía
+  // vendida hoy) -- solo se ofrece si el módulo de Ventas tiene esa columna
+  // (ver cFechaVencimiento más abajo). Opcional: una venta sin fecha elegida
+  // simplemente no la llena, igual que hoy.
+  fechaVencimiento?: string;
 }
 
 interface PreciosProducto { general?: number; mayorista?: number; minorista?: number }
@@ -150,6 +155,7 @@ export default function PuntoDeVenta() {
   const [descuentoSustento, setDescuentoSustento] = useState("");
   // id de la línea cuyo input de nota está abierto (null = ninguna).
   const [notaAbierta, setNotaAbierta] = useState<string | null>(null);
+  const [vencimientoAbierto, setVencimientoAbierto] = useState<string | null>(null);
   const [extraAbierto, setExtraAbierto] = useState(false);
   const [extraNombre, setExtraNombre] = useState("");
   const [extraPrecio, setExtraPrecio] = useState("");
@@ -280,6 +286,11 @@ export default function PuntoDeVenta() {
   // error real, no un falso positivo.
   const esServicios = useMemo(() => columnas.some((c) => c.rol === "estado"), [columnas]);
   const cFecha = useMemo(() => columnas.find((c) => c.rol === "fecha" && c.tipo === "fecha"), [columnas]);
+  // Ventas de servicios (membresías, matrículas...) suelen necesitar hasta
+  // cuándo vale lo que se acaba de vender -- se ofrece un campo opcional por
+  // línea en el carrito (ver más abajo) solo si el módulo ya tiene esta
+  // columna, nunca inventada.
+  const cFechaVencimiento = useMemo(() => columnas.find((c) => c.rol === "fecha_vencimiento"), [columnas]);
   // Mismo campo que arma el tablero de "Pedidos y estados" (VentanillaAtencion) --
   // una venta con delivery nace ahí mismo, nunca "sin estado": arranca en el
   // primer paso real (Pendiente) en vez de quedar afuera de las 4 columnas.
@@ -476,6 +487,10 @@ export default function PuntoDeVenta() {
     actualizarCarritoActual((c) => c.map((l) => (l.id === id ? { ...l, nota } : l)));
   }
 
+  function cambiarVencimiento(id: string, fechaVencimiento: string) {
+    actualizarCarritoActual((c) => c.map((l) => (l.id === id ? { ...l, fechaVencimiento } : l)));
+  }
+
   function eliminarLinea(id: string) {
     actualizarCarritoActual((c) => c.filter((l) => l.id !== id));
   }
@@ -599,6 +614,7 @@ export default function PuntoDeVenta() {
       if (cCliente) datos[cCliente.key] = cliente.trim() || "Cliente mostrador";
       if (cCantidad) datos[cCantidad.key] = linea.cantidad;
       if (cFecha) datos[cFecha.key] = new Date().toISOString();
+      if (cFechaVencimiento && linea.fechaVencimiento) datos[cFechaVencimiento.key] = linea.fechaVencimiento;
       if (descuentoMonto > 0) datos.sustento = `Descuento: ${descuentoSustento.trim()}`;
       if (linea.insumosOverride !== undefined) datos._insumos_override = linea.insumosOverride;
       // Campos reservados (nunca una columna real del módulo, ver
@@ -987,6 +1003,17 @@ export default function PuntoDeVenta() {
                   <strong style={{ textAlign: "right", fontSize: 16 }}>{formatearMonto(l.cantidad * l.precioUnitario, "PEN")}</strong>
                   <div style={{ display: "flex" }}>
                     <button type="button" className="btn btn-fantasma" style={{ padding: "4px 6px" }} title="Nota" onClick={() => setNotaAbierta(notaAbierta === l.id ? null : l.id)}>📝</button>
+                    {cFechaVencimiento && (
+                      <button
+                        type="button"
+                        className="btn btn-fantasma"
+                        style={{ padding: "4px 6px" }}
+                        title="Fecha de vencimiento"
+                        onClick={() => setVencimientoAbierto(vencimientoAbierto === l.id ? null : l.id)}
+                      >
+                        📅
+                      </button>
+                    )}
                     <button type="button" className="btn btn-fantasma" style={{ padding: "4px 6px" }} title="Quitar" onClick={() => eliminarLinea(l.id)}>🗑️</button>
                   </div>
                 </div>
@@ -999,6 +1026,18 @@ export default function PuntoDeVenta() {
                     style={{ width: "100%", marginTop: 4 }}
                     aria-label={`Nota de ${l.producto}`}
                   />
+                )}
+                {cFechaVencimiento && vencimientoAbierto === l.id && (
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
+                    <span className="suave pequeno">{cFechaVencimiento.label}:</span>
+                    <input
+                      autoFocus
+                      type="date"
+                      value={l.fechaVencimiento ?? ""}
+                      onChange={(e) => cambiarVencimiento(l.id, e.target.value)}
+                      aria-label={`${cFechaVencimiento.label} de ${l.producto}`}
+                    />
+                  </label>
                 )}
               </div>
             ))}
