@@ -5,6 +5,7 @@ import { agruparHojas, type Columna, type GrupoHojas } from "@/lib/excel-parser"
 import { insertarRegistros, deshacerTabla, MAX_FILAS_IMPORTACION } from "@/lib/insertar";
 import { limiteModulos } from "@/lib/limites";
 import { tipoModulo, validarCamposRegistro, esRolProducto } from "@/lib/roles";
+import { reclasificarEstadosPorVencimiento } from "@/lib/estadoVencimiento";
 import { rolRestringido } from "@/lib/permisos";
 import {
   dividirVentasYCompras,
@@ -505,10 +506,15 @@ async function crearOAcoplar(
   filasBase: Record<string, unknown>[],
   avisos: string[]
 ): Promise<{ datasetId: string; nombre: string; filasImportadas: number; columnas: Columna[] } | { error: string }> {
-  if (destino && destino !== "nuevo") {
-    return cargarEnModuloExistente(supabase, destino, columnasBase, filasBase, avisos);
-  }
-  return crearModulo(supabase, empresaId, nombre, columnasBase, filasBase, avisos);
+  const r =
+    destino && destino !== "nuevo"
+      ? await cargarEnModuloExistente(supabase, destino, columnasBase, filasBase, avisos)
+      : await crearModulo(supabase, empresaId, nombre, columnasBase, filasBase, avisos);
+  // Si el módulo tiene Fecha de vencimiento + Estado de ciclo de vida (ver
+  // estadoVencimiento.ts), deja los registros recién cargados ya clasificados
+  // (Activa/Vencida, etc.) sin esperar al cron diario.
+  if (!("error" in r)) await reclasificarEstadosPorVencimiento(supabase, r.datasetId, r.columnas);
+  return r;
 }
 
 // Columnas de un grupo con label/rol ya editados por el usuario -- sin tocar

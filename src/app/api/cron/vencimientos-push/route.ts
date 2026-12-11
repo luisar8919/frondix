@@ -4,7 +4,8 @@ import { enviarPush } from "@/lib/push";
 import { enviarCorreo } from "@/lib/email";
 import type { Columna } from "@/lib/excel-parser";
 import { leerTodasLasFilas } from "@/lib/paginacion";
-import { esRolProducto, normalizar } from "@/lib/roles";
+import { esRolProducto } from "@/lib/roles";
+import { reclasificarEstadosPorVencimiento } from "@/lib/estadoVencimiento";
 
 // Revisa cualquier módulo con una columna "Fecha de vencimiento" (rol
 // fecha_vencimiento, ver roles.ts) junto a una columna "producto" --
@@ -50,16 +51,7 @@ export async function GET(req: NextRequest) {
       const columnas = d.columnas as Columna[];
       const cProducto = columnas.find((c) => esRolProducto(c.rol))!;
       const cVencimiento = columnas.find((c) => c.rol === "fecha_vencimiento")!;
-      // Reclasificación de Estado por vencimiento (ej. Membresías/Alquileres/
-      // Matrículas: Activa/Vencida/Cancelada) -- solo si el módulo tiene una
-      // columna Estado de lista cerrada con una opción que suene a "vencida"
-      // y otra que no sea ni esa ni "cancelada" (la que hace de "activa").
-      // "Cancelada" nunca se toca sola: es una decisión manual del dueño del
-      // negocio, no algo que deba revertir un cron por la fecha.
-      const cEstado = columnas.find((c) => c.rol === "estado" && (c.opcionesFijas?.length ?? 0) > 0);
-      const opcionVencida = cEstado?.opcionesFijas?.find((o) => /venc/.test(normalizar(o)));
-      const opcionCancelada = cEstado?.opcionesFijas?.find((o) => /cancel/.test(normalizar(o)));
-      const opcionActiva = cEstado?.opcionesFijas?.find((o) => o !== opcionVencida && o !== opcionCancelada);
+      reclasificados += await reclasificarEstadosPorVencimiento(supabase, d.id, columnas);
 
       const filas = await leerTodasLasFilas<{ id: string; data: Record<string, unknown> }>((desde, hasta) =>
         supabase.from("records").select("id, data").eq("dataset_id", d.id).is("eliminado_en", null).order("id").range(desde, hasta)
@@ -76,24 +68,6 @@ export async function GET(req: NextRequest) {
         if (!fechaRaw) continue;
         const dias = diasHasta(fechaRaw, ahora);
         if (dias === null) continue;
-
-        if (cEstado && opcionVencida && opcionActiva) {
-          const estadoActual = r.data[cEstado.key];
-          // Plantillas con más de 3 opciones (ej. Equipos prestados: Prestado/
-          // Vencido/Devuelto/Cancelado) tienen OTROS estados terminales además
-          // de "cancelada" (ej. "Devuelto") -- nunca tocar una fila cuyo estado
-          // actual no sea ni el activo ni el vencido: cualquier otra cosa es una
-          // decisión manual (cancelado, devuelto, finalizado...) y el cron no
-          // debe revertirla. Una fila sin estado (nunca seteado) sí se clasifica.
-          const esTerminalManual = !!estadoActual && estadoActual !== opcionActiva && estadoActual !== opcionVencida;
-          if (!esTerminalManual) {
-            const deseado = dias < 0 ? opcionVencida : opcionActiva;
-            if (estadoActual !== deseado) {
-              await supabase.from("records").update({ data: { ...r.data, [cEstado.key]: deseado } }).eq("id", r.id);
-              reclasificados++;
-            }
-          }
-        }
 
         if (dias > UMBRAL_DIAS_ANTES || dias < -TOLERANCIA_DIAS_VENCIDO) continue;
         if (avisadoPorId.get(r.id) === String(fechaRaw)) continue; // mismo lote/fecha ya avisado
