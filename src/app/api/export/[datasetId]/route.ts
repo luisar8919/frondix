@@ -3,7 +3,7 @@ import * as XLSX from "xlsx";
 import { crearClienteServidor } from "@/lib/supabase/server";
 import { empresaDelUsuarioServidor } from "@/lib/sesionServidor";
 import { rolRestringido, rolEnEmpresa } from "@/lib/permisos";
-import { tipoModulo } from "@/lib/roles";
+import { tipoModulo, esRolProducto } from "@/lib/roles";
 import { claveValida } from "@/lib/enlaces";
 import type { Columna } from "@/lib/excel-parser";
 import { leerTodasLasFilas } from "@/lib/paginacion";
@@ -72,7 +72,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ data
     const cFecha = columnas.find((c) => c.rol === "fecha" && c.tipo === "fecha" && claveValida(c.key));
     const cContraparte = columnaConRol(columnas, tipo === "ventas" ? "cliente" : "proveedor");
     const cDocumento = columnaConRol(columnas, "documento");
-    const cProducto = columnaConRol(columnas, "producto");
+    const cProducto = columnas.find((c) => esRolProducto(c.rol) && claveValida(c.key));
     const cCantidad = columnaConRol(columnas, "cantidad");
     const cMonto = columnaConRol(columnas, "monto");
     const etiquetaContraparte = tipo === "ventas" ? "Cliente" : "Proveedor";

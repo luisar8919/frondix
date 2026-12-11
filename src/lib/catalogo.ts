@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { claveValida } from "./enlaces.ts";
-import { tipoModulo } from "./roles.ts";
+import { tipoModulo, esRolProducto } from "./roles.ts";
 import { tieneSuscripcionActiva } from "./suscripcion.ts";
 import { esStock } from "./stock.ts";
 import type { Columna } from "./excel-parser.ts";
@@ -28,7 +28,7 @@ export async function productosCatalogo(supabase: SupabaseClient, empresaId: str
   for (const d of datasets ?? []) {
     if (d.plantilla !== null && !planActivo) continue; // módulo adicional bloqueado
     const columnas = d.columnas as Columna[];
-    const cProducto = columnaConRol(columnas, "producto");
+    const cProducto = columnas.find((c) => esRolProducto(c.rol) && claveValida(c.key));
     if (!cProducto) continue;
 
     if (esStock(columnas)) {

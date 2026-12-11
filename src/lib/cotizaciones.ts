@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { tipoModulo } from "./roles.ts";
+import { tipoModulo, esRolProducto } from "./roles.ts";
 import { aplicarReglasDesdeRegistro } from "./reglasAplicar.ts";
 import type { Regla } from "./reglas.ts";
 import { claveValida } from "./enlaces.ts";
@@ -43,7 +43,7 @@ export async function aceptarCotizacion(
 
   const columnas = elegido.columnas as Columna[];
   const cCliente = columnaConRol(columnas, "cliente");
-  const cProducto = columnaConRol(columnas, "producto");
+  const cProducto = columnas.find((c) => esRolProducto(c.rol) && claveValida(c.key));
   const cMonto = columnaConRol(columnas, "monto");
   const cFecha = columnas.find((c) => c.rol === "fecha" && c.tipo === "fecha" && claveValida(c.key));
 

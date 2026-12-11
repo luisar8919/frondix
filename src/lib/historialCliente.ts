@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { claveValida } from "./enlaces.ts";
 import type { Columna } from "./excel-parser.ts";
 import { normalizarTexto } from "./seguimiento.ts";
+import { esRolProducto } from "./roles.ts";
 import { leerTodasLasFilas } from "./paginacion.ts";
 
 export interface MovimientoCliente {

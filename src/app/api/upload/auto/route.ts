@@ -434,10 +434,19 @@ async function cargarEnModuloExistente(
   if (error || !destino) return { error: "No se encontró el módulo existente elegido para cargar los datos" };
   let columnasDestino = destino.columnas as Columna[];
 
+  // "producto" y "servicio" son el mismo campo de negocio con 2 etiquetas
+  // distintas (ver esRolProducto en roles.ts) -- sin este caso especial, subir
+  // una columna marcada "Servicio" a un módulo cuyo campo ya existente usa
+  // literal "producto" (ej. el "Plan" de la plantilla de Membresías) nunca
+  // calzaba por igualdad estricta de rol, y terminaba creando una columna
+  // NUEVA vacía de enlace en vez de cargar los datos reales en el campo que
+  // ya estaba enlazado al catálogo de Servicios (bug real: el catálogo
+  // quedaba en 0 registros porque leía del campo viejo, vacío).
+  const rolesCoinciden = (a: Columna["rol"], b: Columna["rol"]) => a === b || (esRolProducto(a) && esRolProducto(b));
   const mapaClaves = new Map<string, string>(); // key en el Excel -> key real en el destino
   for (const co of columnasOrigen) {
     const match =
-      (co.rol && columnasDestino.find((cd) => cd.rol === co.rol)) ||
+      (co.rol && columnasDestino.find((cd) => rolesCoinciden(cd.rol, co.rol))) ||
       columnasDestino.find((cd) => cd.label.trim().toLowerCase() === co.label.trim().toLowerCase());
     if (match) {
       mapaClaves.set(co.key, match.key);

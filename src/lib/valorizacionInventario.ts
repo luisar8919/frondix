@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { claveValida } from "./enlaces.ts";
 import type { Columna } from "./excel-parser.ts";
-import { tipoModulo } from "./roles.ts";
+import { tipoModulo, esRolProducto } from "./roles.ts";
 import { tieneSuscripcionActiva } from "./suscripcion.ts";
 import { preciosDeCompra, combinarPrecios, type PrecioCompra } from "./divisor.ts";
 import { esStock } from "./stock.ts";
@@ -35,7 +35,7 @@ export async function valorizacionInventario(supabase: SupabaseClient, empresaId
   for (const d of todos) {
     const columnas = d.columnas as Columna[];
     if (tipoModulo(columnas.map((c) => c.rol), d.nombre) !== "compras") continue;
-    const cProducto = columnaConRol(columnas, "producto");
+    const cProducto = columnas.find((c) => esRolProducto(c.rol) && claveValida(c.key));
     const cMonto = columnaConRol(columnas, "monto");
     if (!cProducto || !cMonto) continue;
     const cCantidad = columnaConRol(columnas, "cantidad");

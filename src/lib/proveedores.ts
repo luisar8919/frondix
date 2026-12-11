@@ -3,6 +3,7 @@ import { claveValida } from "./enlaces.ts";
 import { agruparClientes, normalizarTexto, formatearNombre, type FilaCruda } from "./seguimiento.ts";
 import type { Columna } from "./excel-parser.ts";
 import { leerTodasLasFilas } from "./paginacion.ts";
+import { esRolProducto } from "./roles.ts";
 
 export interface ProveedorLista {
   clave: string;
@@ -108,7 +109,7 @@ export async function historialProveedor(supabase: SupabaseClient, empresaId: st
     const columnas = d.columnas as Columna[];
     const cProveedor = columnaConRol(columnas, "proveedor");
     if (!cProveedor) continue;
-    const cProducto = columnaConRol(columnas, "producto");
+    const cProducto = columnas.find((c) => esRolProducto(c.rol) && claveValida(c.key));
     const cMonto = columnaConRol(columnas, "monto");
     const cFecha = columnas.find((c) => c.rol === "fecha" && c.tipo === "fecha" && claveValida(c.key));
 

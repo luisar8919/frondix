@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { claveValida } from "./enlaces.ts";
 import { totalesPorMes, topPor, topPorMargen, sumaMonto, flujoCaja, progresoMetas, promedioDiarioPorProducto, fechasDistintas, variacionMensual } from "./reportes.ts";
-import { tipoModulo, type TipoModulo } from "./roles.ts";
+import { tipoModulo, esRolProducto, type TipoModulo } from "./roles.ts";
 import { tieneSuscripcionActiva } from "./suscripcion.ts";
 import { esStock } from "./stock.ts";
 import type { Columna } from "./excel-parser.ts";
@@ -61,7 +61,7 @@ export async function calcularModulosReporte(supabase: SupabaseClient, empresaId
     const cFecha = columnas.find((c) => c.rol === "fecha" && c.tipo === "fecha" && claveValida(c.key));
     const cMonto = columnaConRol(columnas, "monto");
     const cCosto = columnaConRol(columnas, "costo");
-    const cProducto = columnaConRol(columnas, "producto");
+    const cProducto = columnas.find((c) => esRolProducto(c.rol) && claveValida(c.key));
     const cCantidad = columnaConRol(columnas, "cantidad");
     const cCliente = columnaConRol(columnas, "cliente");
     const cProveedor = columnaConRol(columnas, "proveedor");
@@ -184,7 +184,7 @@ export async function ultimosMovimientos(supabase: SupabaseClient, empresaId: st
     if (tipo !== "ventas" && tipo !== "compras") continue;
     const cMonto = columnaConRol(columnas, "monto");
     if (!cMonto) continue;
-    const cProducto = columnaConRol(columnas, "producto");
+    const cProducto = columnas.find((c) => esRolProducto(c.rol) && claveValida(c.key));
     const cFecha = columnas.find((c) => c.rol === "fecha" && c.tipo === "fecha" && claveValida(c.key));
 
     const { data: records, error: errorRecords } = await supabase
