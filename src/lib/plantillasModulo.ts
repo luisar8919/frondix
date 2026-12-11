@@ -513,3 +513,54 @@ export const PREGUNTAS_POR_CATEGORIA: Record<string, { clave: string; pregunta: 
     { clave: "eventos", pregunta: "¿Cobras por evento (fiestas, catering)?" },
   ],
 };
+
+// Atajo opcional sobre PREGUNTAS_POR_CATEGORIA: en vez de dejar que el
+// usuario marque a mano cada pregunta de su rubro, elige primero el tipo de
+// negocio concreto (ej. "Gimnasio" dentro de "Cobro recurrente") y eso marca
+// solo las preguntas de ESE rubro que son típicas de ese negocio (las demás
+// quedan sin marcar, el usuario las puede tocar igual después). Nunca toca
+// las preguntas genéricas (fiado, método de pago, etc., ver PREGUNTA_* más
+// abajo) -- esas son rasgos del negocio, no del tipo específico.
+// "consignacion" queda sin entrada a propósito: no tiene preguntas propias en
+// PREGUNTAS_POR_CATEGORIA, no hay nada que un tipo específico pudiera marcar.
+export const TIPOS_NEGOCIO_POR_CATEGORIA: Record<string, { clave: string; etiqueta: string; marca: string[] }[]> = {
+  stock_local: [
+    { clave: "bodega", etiqueta: "Bodega, minimarket o abarrotes", marca: ["mermas"] },
+    { clave: "farmacia", etiqueta: "Farmacia o botica", marca: ["mermas"] },
+    { clave: "ferreteria", etiqueta: "Ferretería o materiales de construcción", marca: [] },
+    { clave: "cadena", etiqueta: "Tengo más de un local o almacén", marca: ["traslados"] },
+    { clave: "otro_stock", etiqueta: "Otro negocio con stock", marca: [] },
+  ],
+  servicios: [
+    { clave: "taller", etiqueta: "Taller mecánico o de reparaciones", marca: ["ordenes_servicio", "servicios_insumos"] },
+    { clave: "peluqueria", etiqueta: "Peluquería, barbería o spa", marca: ["reservas", "servicios_insumos"] },
+    { clave: "consultorio", etiqueta: "Consultorio (médico, dental, legal...)", marca: ["reservas"] },
+    { clave: "restaurante", etiqueta: "Restaurante, cafetería o food truck", marca: ["menu"] },
+    { clave: "alquiler_equipo_servicio", etiqueta: "Alquilo equipos (cámaras, herramientas, inflables...)", marca: ["alquiler_equipos"] },
+    { clave: "otro_servicio", etiqueta: "Otro servicio", marca: [] },
+  ],
+  produccion: [
+    { clave: "panaderia", etiqueta: "Panadería o pastelería", marca: ["mermas"] },
+    { clave: "textil", etiqueta: "Taller de costura o textil", marca: [] },
+    { clave: "carpinteria", etiqueta: "Carpintería o metalmecánica", marca: [] },
+    { clave: "otra_produccion", etiqueta: "Otra producción", marca: [] },
+  ],
+  finanzas: [
+    { clave: "alquila_local", etiqueta: "Alquilo el local donde funciono", marca: ["gastos"] },
+    { clave: "importa", etiqueta: "Importo mercadería del extranjero", marca: ["importaciones", "cuentas_por_pagar"] },
+    { clave: "tiene_activos", etiqueta: "Tengo maquinaria o equipos propios", marca: ["activos_fijos"] },
+    { clave: "control_general", etiqueta: "Quiero control financiero general (gastos y deudas)", marca: ["gastos", "cuentas_por_pagar"] },
+    { clave: "otro_finanzas", etiqueta: "Otro", marca: [] },
+  ],
+  cobro_recurrente: [
+    { clave: "gimnasio", etiqueta: "Gimnasio o academia deportiva", marca: ["membresias"] },
+    { clave: "colegio", etiqueta: "Colegio, instituto o academia educativa", marca: ["matriculas"] },
+    { clave: "alquiler_propiedad", etiqueta: "Alquiler de propiedades o locales", marca: ["alquileres"] },
+    { clave: "otro_recurrente", etiqueta: "Otro cobro recurrente (club, suscripción...)", marca: [] },
+  ],
+  proyectos: [
+    { clave: "constructora", etiqueta: "Constructora o contratista", marca: ["obras", "hitos_proyecto"] },
+    { clave: "eventos_negocio", etiqueta: "Organizador de eventos (fiestas, catering...)", marca: ["eventos"] },
+    { clave: "otro_proyecto", etiqueta: "Otro trabajo por proyectos", marca: [] },
+  ],
+};

@@ -9,7 +9,7 @@ import { tieneSuscripcionActiva } from "@/lib/suscripcion";
 import { tipoModulo } from "@/lib/roles";
 import { esStock } from "@/lib/stock";
 import {
-  CATEGORIAS_MODULOS, PLANTILLAS_EXTRA, PREGUNTAS_POR_CATEGORIA, CLAVES_ADMITEN_CREDITO,
+  CATEGORIAS_MODULOS, PLANTILLAS_EXTRA, PREGUNTAS_POR_CATEGORIA, TIPOS_NEGOCIO_POR_CATEGORIA, CLAVES_ADMITEN_CREDITO,
   COLUMNA_SALDO_PENDIENTE, PREGUNTA_FIADO_VENTAS, PREGUNTA_FIADO_COMPRAS,
   COLUMNA_METODO_PAGO, PREGUNTA_METODO_PAGO, COLUMNA_FECHA_VENCIMIENTO_STOCK, PREGUNTA_FECHA_VENCIMIENTO_STOCK,
   COLUMNAS_DELIVERY_VENTAS, PREGUNTA_DELIVERY_VENTAS, PREGUNTA_USA_MESAS_VENTAS, reglaExcluirCancelado,
@@ -87,6 +87,11 @@ function NuevoModuloForm() {
   // Ventas/Compras de cero (fiado/crédito, ver más abajo) -- si no hay ninguna
   // de las dos, pasa directo al checklist igual que antes.
   const [preguntasRespondidas, setPreguntasRespondidas] = useState(false);
+  // Atajo opcional sobre el checklist de abajo: qué tipo de negocio concreto
+  // eligió dentro del rubro actual (ver TIPOS_NEGOCIO_POR_CATEGORIA) -- solo
+  // para saber cuál mostrar marcado en el selector, el estado real que
+  // importa sigue siendo seleccionLote.
+  const [tipoNegocioElegido, setTipoNegocioElegido] = useState<string | null>(null);
   // Paso final, solo en modo lote (llegando del onboarding): la estructura ya
   // quedó creada, ahora se pregunta por el Excel -- nunca antes, para que la
   // primera pregunta real sea sobre el negocio, no sobre un archivo.
@@ -139,6 +144,7 @@ function NuevoModuloForm() {
       }
       setSeleccionLote(inicial);
       setSeleccionReglas(reglasIniciales);
+      setTipoNegocioElegido(null);
       // Preguntas genéricas (no por categoría): fiado/crédito y método de pago
       // si se va a crear Ventas/Compras, fecha de vencimiento si se va a crear
       // Stock. Ninguna se marca por defecto -- son rasgos del negocio, no algo
@@ -159,6 +165,24 @@ function NuevoModuloForm() {
     setSeleccionLote({});
     setSeleccionReglas({});
     setSeleccionCredito({});
+    setTipoNegocioElegido(null);
+  }
+
+  // Elegir un tipo de negocio concreto (ver TIPOS_NEGOCIO_POR_CATEGORIA) marca
+  // SOLO las preguntas de este rubro que son típicas de ese negocio -- el
+  // resto de las preguntas de este mismo rubro se destildan (para poder
+  // cambiar de tipo sin arrastrar marcas del anterior), pero nunca toca las
+  // preguntas genéricas (fiado/método de pago/delivery/mesas) ni ventas/
+  // compras/stock, que son rasgos del negocio, no del tipo específico.
+  function elegirTipoNegocio(tipo: { clave: string; marca: string[] }) {
+    if (!categoria) return;
+    setTipoNegocioElegido(tipo.clave);
+    const clavesDelRubro = (PREGUNTAS_POR_CATEGORIA[categoria.clave] ?? []).map((q) => q.clave);
+    setSeleccionLote((s) => {
+      const siguiente = { ...s };
+      for (const clave of clavesDelRubro) siguiente[clave] = tipo.marca.includes(clave);
+      return siguiente;
+    });
   }
 
   // Incluye también las plantillas de OTRA categoría que esta categoría
@@ -388,6 +412,26 @@ function NuevoModuloForm() {
               <input type="checkbox" checked={!!seleccionLote.usa_mesas_ventas} onChange={(e) => setSeleccionLote((s) => ({ ...s, usa_mesas_ventas: e.target.checked }))} style={{ marginTop: 3 }} />
               <span>{PREGUNTA_USA_MESAS_VENTAS}</span>
             </label>
+          )}
+          {(TIPOS_NEGOCIO_POR_CATEGORIA[categoria.clave]?.length ?? 0) > 0 && (
+            <div style={{ padding: "10px 0", borderTop: "1px solid var(--linea)", marginTop: 4 }}>
+              <label htmlFor="tipo-negocio" style={{ display: "block", marginBottom: 6 }}>
+                ¿Cuál describe mejor tu negocio? <span className="suave pequeno">(opcional, marca lo típico de ese tipo)</span>
+              </label>
+              <select
+                id="tipo-negocio"
+                value={tipoNegocioElegido ?? ""}
+                onChange={(e) => {
+                  const tipo = TIPOS_NEGOCIO_POR_CATEGORIA[categoria.clave]?.find((t) => t.clave === e.target.value);
+                  if (tipo) elegirTipoNegocio(tipo);
+                }}
+              >
+                <option value="" disabled>Elige una opción...</option>
+                {TIPOS_NEGOCIO_POR_CATEGORIA[categoria.clave]?.map((t) => (
+                  <option key={t.clave} value={t.clave}>{t.etiqueta}</option>
+                ))}
+              </select>
+            </div>
           )}
           {(PREGUNTAS_POR_CATEGORIA[categoria.clave] ?? [])
             .filter((p) => !p.dependeDe || seleccionLote[p.dependeDe])
