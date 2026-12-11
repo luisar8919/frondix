@@ -839,14 +839,18 @@ export async function POST(request: NextRequest) {
     // fila clasificó como venta/compra real), destinoNormal se quedó en
     // "nuevo" aunque destinoVentas/destinoCompras ya apuntaran a un módulo
     // existente -- bug real reportado (seguía creando "Membresías (2)" en vez
-    // de cargar en la Membresías ya creada). Se usa el que de verdad apunte a
-    // un módulo existente, según el tipo real de esta tabla.
+    // de cargar en la Membresías ya creada). Se usa cualquiera de los 3 que
+    // de verdad apunte a un módulo existente -- NO se filtra por info.tipo:
+    // si durante la revisión el usuario le cambió el rol a una columna clave
+    // (ej. "Monto" marcado como "Categoría" por error), info.tipo puede salir
+    // "otro" aunque el destino preseleccionado siga siendo válido, y filtrar
+    // por tipo lo descartaba igual (mismo bug, otra forma de llegar a él).
     const esNuevoLocal = (d?: string) => !d || d === "nuevo";
     const destinoSingle = !esNuevoLocal(sel?.destinoNormal)
       ? sel!.destinoNormal
-      : info.tipo === "ventas" && !esNuevoLocal(sel?.destinoVentas)
+      : !esNuevoLocal(sel?.destinoVentas)
         ? sel!.destinoVentas
-        : info.tipo === "compras" && !esNuevoLocal(sel?.destinoCompras)
+        : !esNuevoLocal(sel?.destinoCompras)
           ? sel!.destinoCompras
           : sel?.destinoNormal;
 

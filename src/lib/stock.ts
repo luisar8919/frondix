@@ -54,6 +54,18 @@ export function esMenu(columnas: Columna[]): boolean {
   return columnas.some((c) => c.rol === "producto") && columnas.some((c) => c.rol === "composicion");
 }
 
+// Catálogo de Servicios: la misma idea que Menú (Producto + Precio, sin
+// "cantidad" contada -- un servicio no se cuenta como inventario) pero SIN
+// receta propia (nunca rol "composicion"). Es la base de precios para un
+// servicio que no gasta insumos reales (ej. una membresía, una matrícula,
+// una consulta) -- a diferencia de Menú, nunca dispara un ajuste de Stock.
+// Se crea sola (ver enlazarStockAutomatico en datasets/crear/route.ts) solo
+// cuando un módulo de servicios (columna "estado") necesita un catálogo y no
+// hay ningún Menú al que enlazar.
+export function esServicios(columnas: Columna[]): boolean {
+  return columnas.some((c) => c.rol === "producto") && columnas.some((c) => c.rol === "precio") && !columnas.some((c) => c.rol === "composicion");
+}
+
 // Mismo mecanismo que datasetStockDe, pero para cuando el Producto de Ventas
 // enlaza a un Menú en vez de a un Stock directo -- ver ajustarStockDesdeRegistro.
 export async function datasetMenuDe(

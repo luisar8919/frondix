@@ -5,7 +5,7 @@ import { limiteModulos } from "@/lib/limites";
 import { tieneSuscripcionActiva } from "@/lib/suscripcion";
 import { plantillaVentas, plantillaCompras, PLANTILLAS_EXTRA } from "@/lib/plantillasModulo";
 import { tipoModulo } from "@/lib/roles";
-import { esStock, esMenu } from "@/lib/stock";
+import { esStock, esMenu, esServicios } from "@/lib/stock";
 import type { Regla } from "@/lib/reglas";
 import { plantillaPorClave } from "@/lib/recetas";
 import type { Columna } from "@/lib/excel-parser";
@@ -23,7 +23,11 @@ const CLAVES_PLANTILLA_EXTRA = new Set(PLANTILLAS_EXTRA.map((p) => p.clave));
 // enlaza cualquier columna Producto sin enlace de un módulo Ventas/Compras
 // al primer módulo que "parezca" Stock -- o, si ese módulo trae columna
 // "estado" (patrón de servicios, ej. Órdenes de servicio/Delivery/Reservas),
-// a un catálogo de Servicios con insumos/Menú si existe uno en el lote.
+// a un catálogo de Servicios con insumos/Menú si existe uno en el lote, o si
+// no, a un catálogo simple de Servicios (Producto + Precio, ver esServicios
+// en stock.ts) creado bajo demanda -- así un módulo de servicios (ej.
+// Membresías) siempre tiene de dónde sacar precio/catálogo para el Punto de
+// Venta, sin depender de que exista un Stock o Menú real en la empresa.
 async function enlazarStockAutomatico(supabase: SupabaseClient, empresaId: string) {
   try {
     const { data: todos } = await supabase.from("datasets").select("id, nombre, columnas, reglas").eq("empresa_id", empresaId);
@@ -39,10 +43,34 @@ async function enlazarStockAutomatico(supabase: SupabaseClient, empresaId: strin
     // PuntoDeVenta.tsx.
     const menu = todos.find((d) => esMenu(d.columnas as Columna[]));
     const cProductoMenu = menu ? (menu.columnas as Columna[]).find((c) => c.rol === "producto") : undefined;
-    if ((!stock || !cProductoStock) && (!menu || !cProductoMenu)) return;
+    // Catálogo simple de Servicios ya existente (si otra corrida anterior ya
+    // lo creó) -- se reusa en vez de crear uno nuevo cada vez. Tipado solo con
+    // los 2 campos que de verdad se usan (id/columnas), para que asignarle el
+    // dataset recién creado en crearCatalogoServicios() no choque de tipos.
+    let servicios: { id: string; columnas: Columna[] } | undefined = todos.find((d) => esServicios(d.columnas as Columna[]));
+    let cProductoServicios = servicios ? servicios.columnas.find((c) => c.rol === "producto") : undefined;
+
+    // Se crea perezosamente, la PRIMERA vez que de verdad hace falta (dentro
+    // del loop de abajo) -- nunca si la empresa es puro retail sin ningún
+    // módulo de servicios sin enlazar.
+    async function crearCatalogoServicios() {
+      const columnasNuevas: Columna[] = [
+        { key: "producto", label: "Servicio", tipo: "texto", rol: "producto", sospechosa: false },
+        { key: "precio", label: "Precio", tipo: "numero", rol: "precio", sospechosa: false },
+      ];
+      const { data: creado } = await supabase
+        .from("datasets")
+        .insert({ empresa_id: empresaId, nombre: "Servicios", columnas: columnasNuevas, plantilla: null })
+        .select("id, columnas")
+        .single();
+      if (creado) {
+        servicios = creado as { id: string; columnas: Columna[] };
+        cProductoServicios = (creado.columnas as Columna[]).find((c) => c.rol === "producto");
+      }
+    }
 
     for (const d of todos) {
-      if (d.id === stock?.id || d.id === menu?.id) continue;
+      if (d.id === stock?.id || d.id === menu?.id || d.id === servicios?.id) continue;
       const columnas = d.columnas as Columna[];
       const tipo = tipoModulo(columnas.map((c) => c.rol), d.nombre);
       if (tipo !== "ventas" && tipo !== "compras") continue;
@@ -54,17 +82,23 @@ async function enlazarStockAutomatico(supabase: SupabaseClient, empresaId: strin
       // "producto" acá es una ETIQUETA (plan de membresía, curso, proyecto,
       // servicio) y NO el nombre literal de un ítem físico de Stock. Si existe
       // un Menú con receta, se enlaza ahí (puede consumir insumos, como el
-      // taller); si no existe, se deja SIN enlazar -- jamás cae a Stock como
-      // si "Plan Mensual" fuera un producto físico (bug real: una Membresía
-      // terminaba mostrando proteína/toallas de Stock como si fueran planes).
+      // taller); si no, se enlaza al catálogo simple de Servicios (creándolo
+      // si todavía no existe) -- jamás cae a Stock como si "Plan Mensual"
+      // fuera un producto físico (bug real: una Membresía terminaba
+      // mostrando proteína/toallas de Stock como si fueran planes).
       // Compras es la única excepción real: comprarle a un proveedor SIEMPRE
       // es reponer Stock, tenga o no esta columna "estado" propia.
       const esServicio = columnas.some((c) => c.rol === "estado");
+      if (esServicio && tipo !== "compras" && (!menu || !cProductoMenu) && (!servicios || !cProductoServicios)) {
+        await crearCatalogoServicios();
+      }
       const destino =
         esServicio && tipo !== "compras"
           ? menu && cProductoMenu
             ? { datasetId: menu.id, columnaKey: cProductoMenu.key }
-            : undefined
+            : servicios && cProductoServicios
+              ? { datasetId: servicios.id, columnaKey: cProductoServicios.key }
+              : undefined
           : stock && cProductoStock
             ? { datasetId: stock.id, columnaKey: cProductoStock.key }
             : undefined;
@@ -73,10 +107,15 @@ async function enlazarStockAutomatico(supabase: SupabaseClient, empresaId: strin
       const nuevasColumnas = columnas.map((c, i) => (i === idx ? { ...c, enlace: destino } : c));
       // La regla es un espejo 1:1 del enlace que se acaba de crear: así el
       // ajuste de Stock deja de ser magia invisible y el usuario la puede ver
-      // (y apagar sin romper el enlace) desde "Editar tabla y campos".
+      // (y apagar sin romper el enlace) desde "Editar tabla y campos". El
+      // catálogo simple de Servicios no tiene "cantidad" ni "composicion" --
+      // la regla ahí sería un no-op invisible (confirmado leyendo
+      // ajustarStockDesdeRegistro: ni datasetStockDe ni datasetMenuDe la
+      // reconocen), así que no se ofrece por no confundir con una
+      // automatización que en realidad nunca hace nada.
       const reglasActuales = (d.reglas as Regla[]) ?? [];
       const yaTiene = reglasActuales.some((r) => r.accion.tipo === "ajustar_stock");
-      const construida = plantillaPorClave("ajustar_stock").construir(nuevasColumnas, "");
+      const construida = destino.datasetId === servicios?.id ? null : plantillaPorClave("ajustar_stock").construir(nuevasColumnas, "");
       const nuevasReglas = yaTiene || !construida
         ? reglasActuales
         : [...reglasActuales, { ...construida, id: crypto.randomUUID() } satisfies Regla];
