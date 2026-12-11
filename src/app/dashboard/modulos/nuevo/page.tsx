@@ -92,6 +92,11 @@ function NuevoModuloForm() {
   // para saber cuál mostrar marcado en el selector, el estado real que
   // importa sigue siendo seleccionLote.
   const [tipoNegocioElegido, setTipoNegocioElegido] = useState<string | null>(null);
+  // Paso propio ANTES de "Cuéntanos un poco más", solo si el rubro elegido
+  // tiene tipos de negocio definidos (ver TIPOS_NEGOCIO_POR_CATEGORIA) -- una
+  // pantalla aparte con un único "Continuar" propio, no una fila más dentro
+  // del checklist.
+  const [tipoNegocioRespondido, setTipoNegocioRespondido] = useState(false);
   // Paso final, solo en modo lote (llegando del onboarding): la estructura ya
   // quedó creada, ahora se pregunta por el Excel -- nunca antes, para que la
   // primera pregunta real sea sobre el negocio, no sobre un archivo.
@@ -145,6 +150,7 @@ function NuevoModuloForm() {
       setSeleccionLote(inicial);
       setSeleccionReglas(reglasIniciales);
       setTipoNegocioElegido(null);
+      setTipoNegocioRespondido(false);
       // Preguntas genéricas (no por categoría): fiado/crédito y método de pago
       // si se va a crear Ventas/Compras, fecha de vencimiento si se va a crear
       // Stock. Ninguna se marca por defecto -- son rasgos del negocio, no algo
@@ -166,6 +172,14 @@ function NuevoModuloForm() {
     setSeleccionReglas({});
     setSeleccionCredito({});
     setTipoNegocioElegido(null);
+    setTipoNegocioRespondido(false);
+  }
+
+  // "Atrás" desde "Cuéntanos un poco más" cuando el rubro SÍ tenía paso de
+  // tipo de negocio: vuelve a esa pantalla (no directo al rubro) para poder
+  // cambiar de tipo sin perder la elección de rubro.
+  function volverATipoNegocio() {
+    setTipoNegocioRespondido(false);
   }
 
   // Elegir un tipo de negocio concreto (ver TIPOS_NEGOCIO_POR_CATEGORIA) marca
@@ -373,7 +387,30 @@ function NuevoModuloForm() {
         <p className="suave">Cargando...</p>
       )}
 
-      {categoria && !elegida && modoLote && existentes && !preguntasRespondidas && (
+      {categoria && !elegida && modoLote && existentes && (TIPOS_NEGOCIO_POR_CATEGORIA[categoria.clave]?.length ?? 0) > 0 && !tipoNegocioRespondido && (
+        <div className="tarjeta" style={{ maxWidth: 560 }}>
+          <h2 style={{ fontSize: 20, marginTop: 0 }}>¿Qué tipo de negocio es?</h2>
+          <p className="suave pequeno">Así marcamos solas las preguntas típicas de tu negocio en el siguiente paso.</p>
+          {TIPOS_NEGOCIO_POR_CATEGORIA[categoria.clave]?.map((t) => (
+            <label key={t.clave} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0" }}>
+              <input
+                type="radio"
+                name="tipo-negocio"
+                checked={tipoNegocioElegido === t.clave}
+                onChange={() => elegirTipoNegocio(t)}
+                style={{ marginTop: 3 }}
+              />
+              <span>{t.etiqueta}</span>
+            </label>
+          ))}
+          <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
+            <button type="button" className="btn btn-fantasma" onClick={volverARubro}>← Atrás</button>
+            <button type="button" className="btn btn-primario" onClick={() => setTipoNegocioRespondido(true)}>Continuar</button>
+          </div>
+        </div>
+      )}
+
+      {categoria && !elegida && modoLote && existentes && ((TIPOS_NEGOCIO_POR_CATEGORIA[categoria.clave]?.length ?? 0) === 0 || tipoNegocioRespondido) && !preguntasRespondidas && (
         <div className="tarjeta" style={{ maxWidth: 560 }}>
           <h2 style={{ fontSize: 20, marginTop: 0 }}>Cuéntanos un poco más</h2>
           <p className="suave pequeno">Así te armamos el catálogo de módulos y automatizaciones ya filtrado. Puedes destildar lo que no aplique.</p>
@@ -413,26 +450,6 @@ function NuevoModuloForm() {
               <span>{PREGUNTA_USA_MESAS_VENTAS}</span>
             </label>
           )}
-          {(TIPOS_NEGOCIO_POR_CATEGORIA[categoria.clave]?.length ?? 0) > 0 && (
-            <div style={{ padding: "10px 0", borderTop: "1px solid var(--linea)", marginTop: 4 }}>
-              <label htmlFor="tipo-negocio" style={{ display: "block", marginBottom: 6 }}>
-                ¿Cuál describe mejor tu negocio? <span className="suave pequeno">(opcional, marca lo típico de ese tipo)</span>
-              </label>
-              <select
-                id="tipo-negocio"
-                value={tipoNegocioElegido ?? ""}
-                onChange={(e) => {
-                  const tipo = TIPOS_NEGOCIO_POR_CATEGORIA[categoria.clave]?.find((t) => t.clave === e.target.value);
-                  if (tipo) elegirTipoNegocio(tipo);
-                }}
-              >
-                <option value="" disabled>Elige una opción...</option>
-                {TIPOS_NEGOCIO_POR_CATEGORIA[categoria.clave]?.map((t) => (
-                  <option key={t.clave} value={t.clave}>{t.etiqueta}</option>
-                ))}
-              </select>
-            </div>
-          )}
           {(PREGUNTAS_POR_CATEGORIA[categoria.clave] ?? [])
             .filter((p) => !p.dependeDe || seleccionLote[p.dependeDe])
             .map((p) => (
@@ -442,7 +459,13 @@ function NuevoModuloForm() {
               </label>
             ))}
           <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
-            <button type="button" className="btn btn-fantasma" onClick={volverARubro}>← Atrás</button>
+            <button
+              type="button"
+              className="btn btn-fantasma"
+              onClick={(TIPOS_NEGOCIO_POR_CATEGORIA[categoria.clave]?.length ?? 0) > 0 ? volverATipoNegocio : volverARubro}
+            >
+              ← Atrás
+            </button>
             <button type="button" className="btn btn-primario" onClick={continuarPreguntas}>Continuar</button>
           </div>
         </div>
