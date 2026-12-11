@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { Columna } from "@/lib/excel-parser";
 import { tipoModulo, camposObligatorios, admiteNegativos, esRolProducto } from "@/lib/roles";
+import { parsearReceta } from "@/lib/stock";
 
 const inputType: Record<Columna["tipo"], string> = {
   texto: "text",
@@ -21,6 +22,66 @@ const sustantivoEnlace: Record<string, string> = {
 };
 
 type PreciosProducto = { general?: number; mayorista?: number; minorista?: number };
+
+// Editor fila por fila para una columna "composicion" (receta de insumos de
+// Stock que consume vender este ítem de Menú/servicio, ver esMenu en
+// lib/stock.ts) -- reemplaza al campo de texto libre "Insumo:cantidad,
+// Insumo2:cantidad". El valor que viaja al resto del formulario sigue siendo
+// ese mismo texto (parsearReceta/serialización acá nomás): no hace falta
+// tocar el schema ni cómo se guarda, solo cómo se edita.
+function EditorReceta({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [filas, setFilas] = useState<{ nombre: string; cantidad: number }[]>(() => parsearReceta(value));
+
+  function actualizar(nuevas: { nombre: string; cantidad: number }[]) {
+    setFilas(nuevas);
+    onChange(nuevas.filter((f) => f.nombre.trim()).map((f) => `${f.nombre.trim()}:${f.cantidad}`).join(", "));
+  }
+
+  return (
+    <div>
+      {filas.length === 0 && <p className="suave pequeno" style={{ margin: "4px 0" }}>Sin insumos cargados.</p>}
+      {filas.map((f, i) => (
+        <div key={i} style={{ display: "flex", gap: 8, marginTop: i === 0 ? 0 : 6, alignItems: "center" }}>
+          <input
+            type="text"
+            placeholder="Insumo"
+            value={f.nombre}
+            onChange={(e) => actualizar(filas.map((x, j) => (j === i ? { ...x, nombre: e.target.value } : x)))}
+            style={{ flex: 1 }}
+            aria-label="Nombre del insumo"
+          />
+          <input
+            type="number"
+            min={0}
+            step="any"
+            placeholder="Cant."
+            value={f.cantidad}
+            onChange={(e) => actualizar(filas.map((x, j) => (j === i ? { ...x, cantidad: Math.max(0, Number(e.target.value) || 0) } : x)))}
+            style={{ width: 80 }}
+            aria-label="Cantidad del insumo"
+          />
+          <button
+            type="button"
+            className="btn btn-fantasma"
+            style={{ padding: "4px 8px" }}
+            onClick={() => actualizar(filas.filter((_, j) => j !== i))}
+            aria-label="Quitar insumo"
+          >
+            🗑️
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="btn btn-secundario"
+        style={{ marginTop: 8, padding: "4px 12px" }}
+        onClick={() => actualizar([...filas, { nombre: "", cantidad: 1 }])}
+      >
+        + Agregar insumo
+      </button>
+    </div>
+  );
+}
 
 export default function DynamicForm({
   columnas,
@@ -193,6 +254,8 @@ export default function DynamicForm({
                   ))}
                   <option value={NUEVO}>+ Agregar nuevo {sustantivo}</option>
                 </select>
+              ) : c.rol === "composicion" ? (
+                <EditorReceta value={valores[c.key] ?? ""} onChange={(v) => setValores({ ...valores, [c.key]: v })} />
               ) : !enlazada && c.opcionesFijas?.length ? (
                 // Lista cerrada de valores (ej. Estado: Pendiente/En proceso/Cancelado) --
                 // ver Columna.opcionesFijas, distinto del autocompletado de `opciones` arriba.
@@ -213,13 +276,7 @@ export default function DynamicForm({
                   inputMode={c.tipo === "numero" && !enlazada ? "decimal" : undefined}
                   autoComplete={enlazada ? "off" : undefined}
                   list={enlazada && hayExistentes ? `lista-${c.key}` : undefined}
-                  placeholder={
-                    enModoNuevo
-                      ? `Nombre del ${sustantivo} nuevo`
-                      : c.rol === "composicion"
-                        ? 'Ej: Aceite:4, Filtro de aceite:1 (vacío si no usa insumos)'
-                        : undefined
-                  }
+                  placeholder={enModoNuevo ? `Nombre del ${sustantivo} nuevo` : undefined}
                   autoFocus={enModoNuevo}
                   value={valores[c.key] ?? ""}
                   onChange={(e) => {
