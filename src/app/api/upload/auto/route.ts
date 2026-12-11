@@ -28,8 +28,10 @@ interface SeleccionGrupo {
   nombre?: string;
   columnas?: { key: string; label: string; rol: string | null }[];
   // Si esta tabla tiene columna de Producto, el usuario pudo pedir que además se
-  // cree un módulo "Stock" (Producto + Cantidad) a partir de sus productos.
-  crearStock?: boolean;
+  // cree un catálogo a partir de sus productos: "stock" (Producto + Cantidad,
+  // retail real) o "servicios" (Producto + Precio, sin cantidad contada --
+  // membresías, matrículas, cualquier servicio sin insumos).
+  catalogo?: "stock" | "servicios";
   // Si esta tabla tiene columna de Tipo de movimiento, el usuario pudo pedir que
   // se divida en Ventas y Compras en vez de un solo módulo mixto.
   dividir?: boolean;
@@ -44,11 +46,12 @@ interface SeleccionGrupo {
   // nuevo: el id de ese dataset ya existente, o "nuevo"/ausente para crear.
   // destinoNormal aplica cuando NI dividir NI separar están marcados (un solo
   // módulo); destinoVentas/destinoCompras cuando sí (cada mitad por separado);
-  // destinoStock para el módulo Stock opcional (crearStock).
+  // destinoStock/destinoServicios para el catálogo opcional (ver "catalogo").
   destinoNormal?: string;
   destinoVentas?: string;
   destinoCompras?: string;
   destinoStock?: string;
+  destinoServicios?: string;
 }
 
 // Evita 2 módulos con el mismo nombre en la misma empresa (ej. el usuario ya
@@ -267,6 +270,103 @@ async function acoplarStock(
   }
 
   return { datasetId: stockDatasetId, nombre: stockDs.nombre, filasImportadas: nuevos.length };
+}
+
+// Variante de crearModuloStockSiPedido para un catálogo de Servicios (Producto
+// + Precio, ver esServicios en lib/stock.ts): mismo mecanismo, pero SIN
+// "cantidad" (un servicio no se cuenta como inventario) y CON un precio real
+// por producto (precioGlobal, derivado del Monto/Costo de la hoja de origen --
+// ver donde se arma en el loop principal). Tampoco se enlaza la regla
+// "Ajustar Stock automáticamente": sin cantidad ni composición, esa regla
+// sería un no-op invisible (mismo criterio que enlazarStockAutomatico en
+// datasets/crear/route.ts).
+async function crearModuloServiciosSiPedido(
+  supabase: SupabaseClient,
+  empresaId: string,
+  productos: string[],
+  precioGlobal: Map<string, number>,
+  datasetsAEnlazar: { datasetId: string; columnaKey: string }[]
+): Promise<{ datasetId: string; nombre: string; filasImportadas: number } | null> {
+  if (productos.length === 0 || datasetsAEnlazar.length === 0) return null;
+
+  const primero = datasetsAEnlazar[0];
+  const columnasServicios: Columna[] = [
+    { key: "producto", label: "Servicio", tipo: "texto", rol: "producto", sospechosa: false, enlace: { datasetId: primero.datasetId, columnaKey: primero.columnaKey } },
+    { key: "precio", label: "Precio", tipo: "numero", rol: "precio", sospechosa: false },
+  ];
+  const nombreServicios = await nombreDisponible(supabase, empresaId, "Servicios");
+  const { data: datasetServicios, error } = await supabase
+    .from("datasets")
+    .insert({ empresa_id: empresaId, nombre: nombreServicios, columnas: columnasServicios })
+    .select()
+    .single();
+  if (error || !datasetServicios) return null;
+
+  const filas = productos.map((producto) => ({ producto, precio: precioGlobal.get(producto) ?? 0 }));
+  const errorInsertar = await insertarRegistros(supabase, datasetServicios.id, filas);
+  if (errorInsertar) {
+    await deshacerTabla(supabase, datasetServicios.id);
+    return null;
+  }
+
+  for (const d of datasetsAEnlazar) {
+    const { data: ds } = await supabase.from("datasets").select("columnas").eq("id", d.datasetId).single();
+    if (ds) {
+      const cols = (ds.columnas as Columna[]).map((c) =>
+        c.key === d.columnaKey ? { ...c, enlace: { datasetId: datasetServicios.id, columnaKey: "producto" } } : c
+      );
+      await supabase.from("datasets").update({ columnas: cols }).eq("id", d.datasetId);
+    }
+  }
+
+  return { datasetId: datasetServicios.id, nombre: datasetServicios.nombre, filasImportadas: filas.length };
+}
+
+// Variante de acoplarStock para acoplar a un catálogo de Servicios YA
+// EXISTENTE -- mismo mecanismo (solo agrega los productos que todavía no
+// están), pero completando "precio" en vez de "cantidad".
+async function acoplarServicios(
+  supabase: SupabaseClient,
+  serviciosDatasetId: string,
+  productos: string[],
+  precioGlobal: Map<string, number>,
+  datasetsAEnlazar: { datasetId: string; columnaKey: string }[],
+  avisos: string[]
+): Promise<{ datasetId: string; nombre: string; filasImportadas: number } | null> {
+  const { data: serviciosDs } = await supabase.from("datasets").select("nombre, columnas").eq("id", serviciosDatasetId).single();
+  if (!serviciosDs) return null;
+  const columnasServicios = serviciosDs.columnas as Columna[];
+  const colProducto = columnasServicios.find((c) => c.rol === "producto");
+  if (!colProducto) {
+    avisos.push(`"${serviciosDs.nombre}" no tiene una columna de Producto reconocible -- no se le pudieron agregar servicios.`);
+    return null;
+  }
+  const colPrecio = columnasServicios.find((c) => c.rol === "precio" || c.rol === "monto");
+
+  const { data: existentes } = await supabase.from("records").select("data").eq("dataset_id", serviciosDatasetId).is("eliminado_en", null);
+  const yaExisten = new Set((existentes ?? []).map((r) => String((r.data as Record<string, unknown>)[colProducto.key] ?? "")));
+  const nuevos = productos.filter((p) => !yaExisten.has(p));
+  if (nuevos.length > 0) {
+    const filas = nuevos.map((producto) => ({
+      [colProducto.key]: producto,
+      ...(colPrecio ? { [colPrecio.key]: precioGlobal.get(producto) ?? 0 } : {}),
+    }));
+    const errorInsertar = await insertarRegistros(supabase, serviciosDatasetId, filas);
+    if (errorInsertar) avisos.push(`No se pudieron agregar los servicios nuevos a "${serviciosDs.nombre}": ${errorInsertar}`);
+  }
+
+  for (const d of datasetsAEnlazar) {
+    const { data: ds } = await supabase.from("datasets").select("columnas").eq("id", d.datasetId).single();
+    if (!ds) continue;
+    const colYa = (ds.columnas as Columna[]).find((c) => c.key === d.columnaKey);
+    if (colYa?.enlace) continue; // ya enlazado a algo, no se toca
+    const cols = (ds.columnas as Columna[]).map((c) =>
+      c.key === d.columnaKey ? { ...c, enlace: { datasetId: serviciosDatasetId, columnaKey: colProducto.key } } : c
+    );
+    await supabase.from("datasets").update({ columnas: cols }).eq("id", d.datasetId);
+  }
+
+  return { datasetId: serviciosDatasetId, nombre: serviciosDs.nombre, filasImportadas: nuevos.length };
 }
 
 // Crea un módulo: completa la fecha si falta (ver abajo), inserta el dataset
@@ -500,7 +600,7 @@ export async function POST(request: NextRequest) {
       }
       return suma + (esNuevo(sel?.destinoNormal) ? 1 : 0);
     }, 0) +
-    gruposAImportar.filter(({ sel }) => sel?.crearStock && esNuevo(sel?.destinoStock)).length +
+    gruposAImportar.filter(({ sel }) => (sel?.catalogo === "stock" && esNuevo(sel?.destinoStock)) || (sel?.catalogo === "servicios" && esNuevo(sel?.destinoServicios))).length +
     maestrosPorGrupo +
     (hayCategoria ? 1 : 0);
   const { actuales: modulosActuales, limite } = await limiteModulos(supabase, empresaId);
@@ -651,6 +751,21 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // Precio por producto para el catálogo de Servicios (ver "catalogo" en
+  // Seleccion/crearModuloServiciosSiPedido) -- de Monto (lo que cobra una
+  // venta/membresía) o, si esta hoja no tiene Monto, de Costo (una hoja de
+  // puras compras). Reusa cantidadesDeStock: es genérica, "último valor
+  // numérico visto por producto", no exclusiva de Stock.
+  const precioGlobal = new Map<string, number>();
+  for (const info of infos) {
+    const cValor = info.cMonto ?? info.cCosto;
+    if (!info.cProducto || !cValor) continue;
+    const filasFuente = info.division ? [...info.division.ventas, ...info.division.compras] : info.grupo.filas;
+    for (const [producto, precio] of cantidadesDeStock(filasFuente, info.cProducto.key, cValor.key)) {
+      precioGlobal.set(producto, precio);
+    }
+  }
+
   // Completa el costo de las ventas (de cualquier pestaña, dividida o no) con
   // los precios de compra juntados arriba -- antes de crear nada, para que el
   // flujo de caja de cada módulo ya salga bien desde la primera vez.
@@ -733,7 +848,7 @@ export async function POST(request: NextRequest) {
         if (maestroProveedores) creados.push({ ...maestroProveedores, hojas: [] });
       }
 
-      if (sel?.crearStock && info.cProducto) {
+      if (sel?.catalogo && info.cProducto) {
         const productos = valoresDistintos([...separacion.ventas, ...separacion.compras], "producto");
         const colProductoVentas = rVentas?.columnas.find((c) => c.rol === "producto");
         const colProductoCompras = rCompras?.columnas.find((c) => c.rol === "producto");
@@ -741,9 +856,13 @@ export async function POST(request: NextRequest) {
           ...(rVentas && colProductoVentas ? [{ datasetId: rVentas.datasetId, columnaKey: colProductoVentas.key }] : []),
           ...(rCompras && colProductoCompras ? [{ datasetId: rCompras.datasetId, columnaKey: colProductoCompras.key }] : []),
         ];
-        const r = sel.destinoStock && sel.destinoStock !== "nuevo"
-          ? await acoplarStock(supabase, sel.destinoStock, productos, stockGlobal, enlazar, avisos)
-          : await crearModuloStockSiPedido(supabase, empresaId, productos, stockGlobal, enlazar);
+        const r = sel.catalogo === "stock"
+          ? sel.destinoStock && sel.destinoStock !== "nuevo"
+            ? await acoplarStock(supabase, sel.destinoStock, productos, stockGlobal, enlazar, avisos)
+            : await crearModuloStockSiPedido(supabase, empresaId, productos, stockGlobal, enlazar)
+          : sel.destinoServicios && sel.destinoServicios !== "nuevo"
+            ? await acoplarServicios(supabase, sel.destinoServicios, productos, precioGlobal, enlazar, avisos)
+            : await crearModuloServiciosSiPedido(supabase, empresaId, productos, precioGlobal, enlazar);
         if (r) creados.push({ ...r, hojas: [] });
       }
       continue;
@@ -810,7 +929,7 @@ export async function POST(request: NextRequest) {
       const maestroCategoria = await crearMaestroCategoriaSiNoEnlazado(supabase, empresaId, objetivosCategoria);
       if (maestroCategoria) creados.push({ ...maestroCategoria, hojas: [] });
 
-      if (sel?.crearStock && info.cProducto) {
+      if (sel?.catalogo && info.cProducto) {
         const productos = valoresDistintos([...division.ventas, ...division.compras], info.cProducto.key);
         const colProductoVentas = rVentas?.columnas.find((c) => c.rol === "producto");
         const colProductoCompras = rCompras?.columnas.find((c) => c.rol === "producto");
@@ -818,9 +937,13 @@ export async function POST(request: NextRequest) {
           ...(rVentas && colProductoVentas ? [{ datasetId: rVentas.datasetId, columnaKey: colProductoVentas.key }] : []),
           ...(rCompras && colProductoCompras ? [{ datasetId: rCompras.datasetId, columnaKey: colProductoCompras.key }] : []),
         ];
-        const r = sel.destinoStock && sel.destinoStock !== "nuevo"
-          ? await acoplarStock(supabase, sel.destinoStock, productos, stockGlobal, enlazar, avisos)
-          : await crearModuloStockSiPedido(supabase, empresaId, productos, stockGlobal, enlazar);
+        const r = sel.catalogo === "stock"
+          ? sel.destinoStock && sel.destinoStock !== "nuevo"
+            ? await acoplarStock(supabase, sel.destinoStock, productos, stockGlobal, enlazar, avisos)
+            : await crearModuloStockSiPedido(supabase, empresaId, productos, stockGlobal, enlazar)
+          : sel.destinoServicios && sel.destinoServicios !== "nuevo"
+            ? await acoplarServicios(supabase, sel.destinoServicios, productos, precioGlobal, enlazar, avisos)
+            : await crearModuloServiciosSiPedido(supabase, empresaId, productos, precioGlobal, enlazar);
         if (r) creados.push({ ...r, hojas: [] });
       }
       continue;
@@ -877,19 +1000,23 @@ export async function POST(request: NextRequest) {
       if (maestroCategoria) creados.push({ ...maestroCategoria, hojas: [] });
     }
 
-    // Módulo Stock opcional: Producto (enlazado al producto de este módulo) +
-    // Cantidad, una fila por cada producto distinto que aparece en lo que se
-    // acaba de importar. Si alguna pestaña del archivo traía una columna Stock
-    // real para ese producto, se usa esa cantidad; si no, empieza en 0 y el
-    // usuario la corrige a mano después.
-    if (sel?.crearStock && info.cProducto) {
+    // Catálogo opcional (Stock o Servicios, ver "catalogo"): Producto (enlazado
+    // al producto de este módulo) + Cantidad/Precio, una fila por cada producto
+    // distinto que aparece en lo que se acaba de importar. Para Stock, si
+    // alguna pestaña traía una columna Stock real para ese producto se usa esa
+    // cantidad (si no, 0); para Servicios, el precio sale de Monto/Costo.
+    if (sel?.catalogo && info.cProducto) {
       const productos = valoresDistintos(grupo.filas, info.cProducto.key);
       const colProducto = r.columnas.find((c) => c.rol === "producto");
       const enlazar = colProducto ? [{ datasetId: r.datasetId, columnaKey: colProducto.key }] : [];
-      const stock = sel.destinoStock && sel.destinoStock !== "nuevo"
-        ? await acoplarStock(supabase, sel.destinoStock, productos, stockGlobal, enlazar, avisos)
-        : await crearModuloStockSiPedido(supabase, empresaId, productos, stockGlobal, enlazar);
-      if (stock) creados.push({ ...stock, hojas: [] });
+      const catalogo = sel.catalogo === "stock"
+        ? sel.destinoStock && sel.destinoStock !== "nuevo"
+          ? await acoplarStock(supabase, sel.destinoStock, productos, stockGlobal, enlazar, avisos)
+          : await crearModuloStockSiPedido(supabase, empresaId, productos, stockGlobal, enlazar)
+        : sel.destinoServicios && sel.destinoServicios !== "nuevo"
+          ? await acoplarServicios(supabase, sel.destinoServicios, productos, precioGlobal, enlazar, avisos)
+          : await crearModuloServiciosSiPedido(supabase, empresaId, productos, precioGlobal, enlazar);
+      if (catalogo) creados.push({ ...catalogo, hojas: [] });
     }
   }
 

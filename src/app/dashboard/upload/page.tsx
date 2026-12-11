@@ -7,7 +7,7 @@ import { crearClienteBrowser } from "@/lib/supabase/client";
 import { tieneSuscripcionActiva } from "@/lib/suscripcion";
 import { empresaDelUsuario } from "@/lib/sesion";
 import { ROLES, tipoModulo, type RolColumna } from "@/lib/roles";
-import { esStock } from "@/lib/stock";
+import { esStock, esServicios } from "@/lib/stock";
 import { PLANTILLAS_REPORTE, plantillasCubiertas, rolesFaltantes } from "@/lib/plantillasReporte";
 import type { Columna } from "@/lib/excel-parser";
 
@@ -29,8 +29,11 @@ interface EdicionGrupo {
   nombre: string;
   columnas: { key: string; label: string; rol: RolColumna | "" }[];
   // Si esta tabla tiene columna de Producto, el usuario puede pedir que además se
-  // cree un módulo "Stock" (Producto + Cantidad en 0, una fila por producto distinto).
-  crearStock: boolean;
+  // cree un catálogo a partir de sus productos: "stock" (Producto + Cantidad,
+  // para productos físicos que se cuentan) o "servicios" (Producto + Precio,
+  // para membresías/matrículas/cualquier servicio sin insumos ni inventario
+  // contado) -- "" si no quiere crear ninguno.
+  catalogo: "" | "stock" | "servicios";
   // Si esta tabla tiene columna de Tipo de movimiento, el usuario puede pedir que
   // se divida en dos módulos (Ventas y Compras) en vez de uno mixto.
   dividir: boolean;
@@ -46,11 +49,13 @@ interface EdicionGrupo {
   // "nuevo" (crear un módulo) o el id de un módulo YA EXISTENTE donde cargar
   // los datos en vez de crear uno nuevo y separado. destinoNormal se usa
   // cuando NI dividir NI separar están marcados; destinoVentas/destinoCompras
-  // cuando sí (cada mitad por separado); destinoStock para el Stock opcional.
+  // cuando sí (cada mitad por separado); destinoStock/destinoServicios para
+  // el catálogo opcional (ver "catalogo").
   destinoNormal: string;
   destinoVentas: string;
   destinoCompras: string;
   destinoStock: string;
+  destinoServicios: string;
 }
 
 interface ModuloExistente {
@@ -124,7 +129,7 @@ const pareceStock = (hojas: string[]) => hojas.find((h) => /stock|inventario/i.t
 
 const aEdicion = (
   g: GrupoDetectado,
-  existentes: { ventas: ModuloExistente[]; compras: ModuloExistente[]; stock: ModuloExistente[] },
+  existentes: { ventas: ModuloExistente[]; compras: ModuloExistente[]; stock: ModuloExistente[]; servicios: ModuloExistente[] },
   preferidosIds: Set<string>
 ): EdicionGrupo => {
   const roles = g.columnas.map((c) => c.rol);
@@ -134,26 +139,22 @@ const aEdicion = (
   const tipo = tipoModulo(roles, g.nombreSugerido);
   const dividir = tieneTipo;
   const separar = !tieneTipo && !tieneContraparte && tieneMontoYCosto;
-  // Punto de Venta necesita el Producto enlazado a un Stock para poder mostrar
-  // su catálogo con precios (sin enlace, PDV no tiene de dónde sacar qué
-  // mostrar) -- por eso esto sigue creando Stock también para servicios (un
-  // "masaje" con 0 unidades es solo un dato de inventario sin sentido). En
-  // PuntoDeVenta.tsx, "sin stock" solo deja vender igual cuando el módulo es
-  // de servicios (tiene columna Estado); en retail real sigue bloqueando.
-  const crearStock = roles.includes("producto") && (tipo === "ventas" || tipo === "compras");
+  // Punto de Venta necesita el Producto enlazado a un catálogo (Stock o
+  // Servicios) para poder mostrar precios -- sin enlace, no tiene de dónde
+  // sacar qué mostrar. Por defecto se sugiere "servicios" si la tabla tiene
+  // columna Estado (patrón de servicios: membresías, matrículas, reservas --
+  // el "producto" ahí es un concepto, no algo físico que se cuenta), y
+  // "stock" si no (retail real). El usuario elige explícito con el botón de
+  // abajo -- nunca se fuerza un tipo sobre otro.
+  const puedeCrearCatalogo = roles.includes("producto") && (tipo === "ventas" || tipo === "compras");
+  const catalogo: EdicionGrupo["catalogo"] = puedeCrearCatalogo ? (roles.includes("estado") ? "servicios" : "stock") : "";
   return {
     // Un reporte ya armado no hace falta cargarlo (Frondix arma ese mismo resumen
     // solo, en Reportes): se deja desmarcado por defecto, el usuario lo puede marcar igual.
     incluir: !pareceReporte(g.hojas),
     nombre: g.nombreSugerido,
     columnas: g.columnas.map((c) => ({ key: c.key, label: c.label, rol: (c.rol ?? "") as RolColumna | "" })),
-    // Antes se creaba con cualquier columna Producto, sin importar el contexto --
-    // eso armaba un "Stock - X" redundante hasta en tablas que no son inventario
-    // (Gastos operativos, Membresías, Reservas: "Producto" ahí es un concepto,
-    // una membresía o un servicio, no algo que se compra/vende con cantidad).
-    // Ahora solo por defecto si la tabla ya es de Ventas o Compras, que es donde
-    // enlazar un Stock de verdad tiene sentido.
-    crearStock,
+    catalogo,
     dividir,
     // Separar en Ventas/Compras es para una tabla AMBIGUA de verdad (Monto y Costo
     // juntos, sin Cliente ni Proveedor que digan de qué lado está). Si la tabla ya
@@ -174,7 +175,8 @@ const aEdicion = (
       : "nuevo",
     destinoVentas: dividir || separar ? destinoPorDefecto(existentes.ventas, preferidosIds, g.nombreSugerido) : "nuevo",
     destinoCompras: dividir || separar ? destinoPorDefecto(existentes.compras, preferidosIds, g.nombreSugerido) : "nuevo",
-    destinoStock: crearStock ? destinoPorDefecto(existentes.stock, preferidosIds, g.nombreSugerido) : "nuevo",
+    destinoStock: catalogo === "stock" ? destinoPorDefecto(existentes.stock, preferidosIds, g.nombreSugerido) : "nuevo",
+    destinoServicios: catalogo === "servicios" ? destinoPorDefecto(existentes.servicios, preferidosIds, g.nombreSugerido) : "nuevo",
   };
 };
 
@@ -221,19 +223,21 @@ function UploadForm() {
   // bug real reportado (seguía creando "Membresías (2)" en vez de cargar en
   // la ya existente). Una ref no depende de un re-render: se actualiza apenas
   // llega la respuesta, sin importar cuándo se la lea.
-  const modulosExistentesRef = useRef<{ ventas: ModuloExistente[]; compras: ModuloExistente[]; stock: ModuloExistente[] }>({
+  const modulosExistentesRef = useRef<{ ventas: ModuloExistente[]; compras: ModuloExistente[]; stock: ModuloExistente[]; servicios: ModuloExistente[] }>({
     ventas: [],
     compras: [],
     stock: [],
+    servicios: [],
   });
   // Módulos que ya existen en la empresa, por tipo -- para avisar si lo que se está
   // por crear choca con algo que ya tienes (dos fuentes de módulos distintas: el
   // selector por rubro del onboarding y esta carga de Excel no se coordinan solas,
   // ver dashboard/modulos/nuevo/page.tsx).
-  const [modulosExistentes, setModulosExistentes] = useState<{ ventas: ModuloExistente[]; compras: ModuloExistente[]; stock: ModuloExistente[] }>({
+  const [modulosExistentes, setModulosExistentes] = useState<{ ventas: ModuloExistente[]; compras: ModuloExistente[]; stock: ModuloExistente[]; servicios: ModuloExistente[] }>({
     ventas: [],
     compras: [],
     stock: [],
+    servicios: [],
   });
 
   useEffect(() => {
@@ -245,15 +249,16 @@ function UploadForm() {
       setPlanActivo(await tieneSuscripcionActiva(supabase, r.empresaId));
 
       const { data: datasetsCrudos } = await supabase.from("datasets").select("id, nombre, columnas").eq("empresa_id", r.empresaId);
-      const ventas: ModuloExistente[] = [], compras: ModuloExistente[] = [], stock: ModuloExistente[] = [];
+      const ventas: ModuloExistente[] = [], compras: ModuloExistente[] = [], stock: ModuloExistente[] = [], servicios: ModuloExistente[] = [];
       for (const d of datasetsCrudos ?? []) {
         const cols = d.columnas as Columna[];
         const tipo = tipoModulo(cols.map((c) => c.rol), d.nombre);
         if (tipo === "ventas") ventas.push({ id: d.id, nombre: d.nombre });
         else if (tipo === "compras") compras.push({ id: d.id, nombre: d.nombre });
         if (esStock(cols)) stock.push({ id: d.id, nombre: d.nombre });
+        if (esServicios(cols)) servicios.push({ id: d.id, nombre: d.nombre });
       }
-      const datos = { ventas, compras, stock };
+      const datos = { ventas, compras, stock, servicios };
       modulosExistentesRef.current = datos;
       setModulosExistentes(datos);
     })();
@@ -338,7 +343,7 @@ function UploadForm() {
             incluir: e.incluir,
             nombre: e.nombre,
             columnas: e.columnas.map((c) => ({ key: c.key, label: c.label, rol: c.rol || null })),
-            crearStock: e.crearStock,
+            catalogo: e.catalogo || undefined,
             dividir: e.dividir,
             separar: e.separar,
             nombreVentas: e.nombreVentas,
@@ -347,6 +352,7 @@ function UploadForm() {
             destinoVentas: e.destinoVentas,
             destinoCompras: e.destinoCompras,
             destinoStock: e.destinoStock,
+            destinoServicios: e.destinoServicios,
           }))
         )
       );
@@ -455,9 +461,10 @@ function UploadForm() {
 
   const hayIncluidos = ediciones.some((e) => e.incluir);
   // Mismo cálculo que modulosNuevos en /api/upload/auto: dividir/separar
-  // reemplazan 1 módulo por 2, +1 neto cada uno; crearStock suma 1 más; y las
-  // tablas maestras de Clientes/Proveedores/Categoría (que SÍ se cuentan ahí
-  // contra el tope del plan) también se estiman acá, mismo criterio por grupo.
+  // reemplazan 1 módulo por 2, +1 neto cada uno; el catálogo (Stock o
+  // Servicios) suma 1 más; y las tablas maestras de Clientes/Proveedores/
+  // Categoría (que SÍ se cuentan ahí contra el tope del plan) también se
+  // estiman acá, mismo criterio por grupo.
   const incluidos = ediciones.filter((e) => e.incluir);
   let hayCategoria = false;
   const maestrosPorGrupo = incluidos.reduce((suma, e) => {
@@ -474,7 +481,7 @@ function UploadForm() {
       if (e.dividir || e.separar) return suma + (esNuevo(e.destinoVentas) ? 1 : 0) + (esNuevo(e.destinoCompras) ? 1 : 0);
       return suma + (esNuevo(e.destinoNormal) ? 1 : 0);
     }, 0) +
-    incluidos.filter((e) => e.crearStock && esNuevo(e.destinoStock)).length +
+    incluidos.filter((e) => (e.catalogo === "stock" && esNuevo(e.destinoStock)) || (e.catalogo === "servicios" && esNuevo(e.destinoServicios))).length +
     maestrosPorGrupo +
     (hayCategoria ? 1 : 0);
   const g = grupos?.[pestanaActiva];
@@ -678,25 +685,40 @@ function UploadForm() {
             {ed.incluir && !pareceReporte(g.hojas) && !pareceStock(g.hojas) && ed.columnas.some((c) => c.rol === "producto") && (
               <div className="alerta alerta-aviso" style={{ marginTop: 14 }}>
                 <p style={{ margin: 0 }}>
-                  Como esta tabla tiene columna de Producto, también puedes crear un módulo de Stock con esos
-                  productos (la cantidad empieza en 0, tú la editas después). Queda enlazado al Producto de esta tabla.
+                  Como esta tabla tiene columna de Producto, también puedes crear un catálogo con esos valores,
+                  enlazado al Producto de esta tabla: elige <strong>Productos</strong> si son artículos físicos que se
+                  cuentan (la cantidad empieza en 0), o <strong>Servicios</strong> si son membresías, planes o
+                  cualquier cosa que no se cuenta como inventario (trae el precio que ya está en esta tabla).
                 </p>
-                <button
-                  type="button"
-                  className={`btn ${ed.crearStock ? "btn-primario" : "btn-secundario"}`}
-                  style={{ marginTop: 10, padding: "4px 14px" }}
-                  onClick={() => cambiarGrupo(pestanaActiva, { crearStock: !ed.crearStock })}
-                >
-                  {ed.crearStock ? "✓ Se va a crear el módulo Stock" : "+ Crear también un módulo Stock"}
-                </button>
-                {ed.crearStock && (
+                <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className={`btn ${ed.catalogo === "stock" ? "btn-primario" : "btn-secundario"}`}
+                    style={{ padding: "4px 14px" }}
+                    onClick={() => cambiarGrupo(pestanaActiva, { catalogo: ed.catalogo === "stock" ? "" : "stock" })}
+                  >
+                    {ed.catalogo === "stock" ? "✓ Productos (Stock)" : "+ Productos (Stock)"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn ${ed.catalogo === "servicios" ? "btn-primario" : "btn-secundario"}`}
+                    style={{ padding: "4px 14px" }}
+                    onClick={() => cambiarGrupo(pestanaActiva, { catalogo: ed.catalogo === "servicios" ? "" : "servicios" })}
+                  >
+                    {ed.catalogo === "servicios" ? "✓ Servicios" : "+ Servicios"}
+                  </button>
+                </div>
+                {ed.catalogo === "stock" && (
                   <SelectorDestino etiqueta="Stock" lista={modulosExistentes.stock} valor={ed.destinoStock} onChange={(v) => cambiarGrupo(pestanaActiva, { destinoStock: v })} />
                 )}
-                {ed.crearStock && ed.destinoStock === "nuevo" && (
+                {ed.catalogo === "stock" && ed.destinoStock === "nuevo" && (
                   <p className="suave pequeno" style={{ marginTop: 8 }}>
                     💡 Después de crearlo, entra a ese módulo y marca desde cuántas unidades quieres que Frondix te
                     avise antes de que se te agote un producto.
                   </p>
+                )}
+                {ed.catalogo === "servicios" && (
+                  <SelectorDestino etiqueta="Servicios" lista={modulosExistentes.servicios} valor={ed.destinoServicios} onChange={(v) => cambiarGrupo(pestanaActiva, { destinoServicios: v })} />
                 )}
               </div>
             )}
