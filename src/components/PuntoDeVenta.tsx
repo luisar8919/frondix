@@ -626,10 +626,15 @@ export default function PuntoDeVenta() {
         datos._comprobante_cliente_doc = clienteDocNumero.trim();
         datos._comprobante_cliente_nombre = clienteDocNombre.trim();
       }
+      // El Estado inicial se llena siempre que el módulo tenga esa columna
+      // (lista cerrada), no solo en delivery -- antes solo se llenaba si
+      // esDelivery, así que una Membresía/Alquiler vendida por acá quedaba
+      // con Estado vacío y nunca aparecía en "Pedidos y estados" (bug real
+      // reportado: "Activa (0)" se quedaba en 0 aunque sí se vendieran).
+      if (cEstado) datos[cEstado.key] = cEstado.opcionesFijas?.includes("Pendiente") ? "Pendiente" : cEstado.opcionesFijas?.[0];
       if (esDelivery) {
         datos._es_delivery = true;
         datos._delivery_direccion = deliveryDireccion.trim();
-        if (cEstado) datos[cEstado.key] = cEstado.opcionesFijas?.includes("Pendiente") ? "Pendiente" : cEstado.opcionesFijas?.[0];
       }
 
       const res = await fetch(`/api/records/${ventasDatasetId}`, {

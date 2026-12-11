@@ -84,14 +84,22 @@ export default function VentanillaAtencion() {
   const cEstado = columnas.find((c) => c.rol === "estado" && (c.opcionesFijas?.length ?? 0) > 0);
   const cNombre = columnas.find((c) => c.rol === "cliente") ?? columnas.find((c) => c.rol === "producto");
   const cTelefono = columnas.find((c) => c.rol === "telefono");
-  // Un módulo de Ventas (con Estado+Delivery) ya se registra desde la pestaña
-  // "Vender" (Punto de Venta) -- acá el formulario "Registrar nuevo" sobra, y
-  // el tablero pasa a ser SOLO de seguimiento de delivery (mover de columna =
-  // cambiar el estado de entrega, no tiene sentido para una venta sin
-  // delivery). Reservas/Alquileres/Órdenes de servicio/etc. no tienen una
-  // pantalla de "Vender" propia, así que siguen igual que siempre.
+  // Un módulo de Ventas (con Estado) ya se registra desde la pestaña "Vender"
+  // (Punto de Venta) -- acá el formulario "Registrar nuevo" sobra. Reservas/
+  // Alquileres/Órdenes de servicio/etc. no tienen una pantalla de "Vender"
+  // propia, así que siguen igual que siempre.
   const esModuloDeVentas = columnas.length > 0 && tipoModulo(columnas.map((c) => c.rol)) === "ventas";
-  const registrosTablero = esModuloDeVentas ? registros.filter((r) => r.data._es_delivery === true) : registros;
+  // Un Ventas CON columna Dirección (ver COLUMNAS_DELIVERY_VENTAS) es retail
+  // que a veces también hace delivery -- ahí el tablero es SOLO de
+  // seguimiento de entrega (mover de columna = cambiar el estado de entrega,
+  // no tiene sentido para una venta sin delivery), y solo se filtran las
+  // marcadas como delivery. Un Ventas de SERVICIOS sin Dirección (ej.
+  // Membresías, Alquileres: cada venta ES el servicio completo, no hay
+  // "entrega" aparte) muestra TODOS sus registros -- bug real reportado
+  // ("Activa (0)" se quedaba en 0 porque el filtro de delivery excluía
+  // cualquier venta que no fuera, de hecho, un pedido con reparto).
+  const esDeliveryVentas = columnas.some((c) => c.rol === "direccion");
+  const registrosTablero = esModuloDeVentas && esDeliveryVentas ? registros.filter((r) => r.data._es_delivery === true) : registros;
 
   const etiquetasEnlace = Object.fromEntries(
     columnas
@@ -190,9 +198,14 @@ export default function VentanillaAtencion() {
 
           {cEstado ? (
             <div style={{ flex: "2 1 420px" }}>
-              {esModuloDeVentas && (
+              {esModuloDeVentas && esDeliveryVentas && (
                 <p className="suave pequeno" style={{ margin: "0 0 10px" }}>
                   Solo se muestran acá las ventas pedidas por delivery. Mueve una tarjeta para actualizar su estado de entrega.
+                </p>
+              )}
+              {esModuloDeVentas && !esDeliveryVentas && (
+                <p className="suave pequeno" style={{ margin: "0 0 10px" }}>
+                  Mueve una tarjeta para actualizar su estado.
                 </p>
               )}
               <TableroEstado
