@@ -4,6 +4,7 @@ import { enviarPush } from "@/lib/push";
 import { enviarCorreo } from "@/lib/email";
 import type { Columna } from "@/lib/excel-parser";
 import { leerTodasLasFilas } from "@/lib/paginacion";
+import { esRolProducto } from "@/lib/roles";
 
 // Revisa cualquier módulo con una columna "Fecha de vencimiento" (rol
 // fecha_vencimiento, ver roles.ts) junto a una columna "producto" --
@@ -36,7 +37,7 @@ export async function GET(req: NextRequest) {
 
   const relevantes = (datasets ?? []).filter((d) => {
     const cols = d.columnas as Columna[];
-    return cols.some((c) => c.rol === "producto") && cols.some((c) => c.rol === "fecha_vencimiento");
+    return cols.some((c) => esRolProducto(c.rol)) && cols.some((c) => c.rol === "fecha_vencimiento");
   });
 
   // nombre de producto -> días (el más urgente si hay varios lotes), agrupado por empresa.
@@ -46,7 +47,7 @@ export async function GET(req: NextRequest) {
   for (const d of relevantes) {
     try {
       const columnas = d.columnas as Columna[];
-      const cProducto = columnas.find((c) => c.rol === "producto")!;
+      const cProducto = columnas.find((c) => esRolProducto(c.rol))!;
       const cVencimiento = columnas.find((c) => c.rol === "fecha_vencimiento")!;
 
       const filas = await leerTodasLasFilas<{ id: string; data: Record<string, unknown> }>((desde, hasta) =>

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { claveValida } from "./enlaces.ts";
-import { tipoModulo } from "./roles.ts";
+import { tipoModulo, esRolProducto } from "./roles.ts";
 import type { Columna } from "./excel-parser.ts";
 
 export type TipoMovimientoStock = "venta" | "compra" | "ajuste";
@@ -16,7 +16,7 @@ export async function datasetStockDe(
   empresaId: string,
   columnas: Columna[]
 ): Promise<{ id: string; claveProducto: string } | null> {
-  const cProducto = columnas.find((c) => c.rol === "producto" && c.enlace && claveValida(c.enlace.columnaKey));
+  const cProducto = columnas.find((c) => esRolProducto(c.rol) && c.enlace && claveValida(c.enlace.columnaKey));
   if (!cProducto?.enlace) return null;
 
   const { data: stockDataset } = await supabase
@@ -73,7 +73,7 @@ export async function datasetMenuDe(
   empresaId: string,
   columnas: Columna[]
 ): Promise<{ id: string; claveProducto: string; claveComposicion: string } | null> {
-  const cProducto = columnas.find((c) => c.rol === "producto" && c.enlace && claveValida(c.enlace.columnaKey));
+  const cProducto = columnas.find((c) => esRolProducto(c.rol) && c.enlace && claveValida(c.enlace.columnaKey));
   if (!cProducto?.enlace) return null;
 
   const { data: menuDataset } = await supabase
@@ -233,7 +233,7 @@ export async function ajustarStockDesdeRegistro(
   // "composicion", que un Stock normal nunca tiene.
   if (tipoDelModulo !== "compras" && tipoDelModulo !== "ventas" && tipoDelModulo !== "otro") return;
 
-  const cProducto = columnas.find((c) => c.rol === "producto");
+  const cProducto = columnas.find((c) => esRolProducto(c.rol));
   if (!cProducto) return;
   const producto = datos[cProducto.key]?.toString().trim();
   if (!producto) return;

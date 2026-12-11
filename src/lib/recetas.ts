@@ -1,6 +1,6 @@
 import type { Columna } from "./excel-parser.ts";
 import type { Regla } from "./reglas.ts";
-import { tipoModulo } from "./roles.ts";
+import { tipoModulo, esRolProducto } from "./roles.ts";
 import { esStock } from "./stock.ts";
 
 // "Catálogo de automatizaciones" (antes "Recetas" -- renombrado para no
@@ -81,7 +81,7 @@ export const PLANTILLAS_AUTOMATIZACION: PlantillaAutomatizacion[] = [
     requisito: "Este módulo debe ser de Ventas o Compras, con un Producto enlazado a un módulo de Stock.",
     aplicaA: (columnas, nombre) => {
       const tipo = tipoModulo(columnas.map((c) => c.rol), nombre);
-      return (tipo === "ventas" || tipo === "compras") && !!col(columnas, "producto")?.enlace;
+      return (tipo === "ventas" || tipo === "compras") && !!columnas.find((c) => esRolProducto(c.rol))?.enlace;
     },
     construir: () => ({ activa: true, origen: "automatica", condicion: { tipo: "siempre" }, accion: { tipo: "ajustar_stock" } }),
     // Reconoce también la versión homologada a mano (sumar_campo_enlazado con
@@ -95,7 +95,7 @@ export const PLANTILLAS_AUTOMATIZACION: PlantillaAutomatizacion[] = [
       const a = r.accion;
       if (a.modo === "fijar") return false;
       const cEnlace = columnas.find((c) => c.key === a.columnaEnlaceKey);
-      return a.columnaObjetivoKey === "cantidad" && cEnlace?.rol === "producto" && !!cEnlace.enlace;
+      return a.columnaObjetivoKey === "cantidad" && esRolProducto(cEnlace?.rol ?? null) && !!cEnlace?.enlace;
     },
     extraerValor: () => "",
   },
@@ -302,7 +302,7 @@ export const PLANTILLAS_AUTOMATIZACION: PlantillaAutomatizacion[] = [
     requisito: "Este módulo debe ser de Ventas, con un Producto enlazado a un módulo de Stock.",
     aplicaA: (columnas, nombre) => {
       const tipo = tipoModulo(columnas.map((c) => c.rol), nombre);
-      return tipo === "ventas" && !!col(columnas, "producto")?.enlace;
+      return tipo === "ventas" && !!columnas.find((c) => esRolProducto(c.rol))?.enlace;
     },
     construir: (columnas, valor) => ({
       activa: true, origen: "manual", evento: ["creacion", "modificacion", "eliminacion"],

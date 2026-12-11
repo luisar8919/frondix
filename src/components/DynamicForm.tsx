@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Columna } from "@/lib/excel-parser";
-import { tipoModulo, camposObligatorios, admiteNegativos } from "@/lib/roles";
+import { tipoModulo, camposObligatorios, admiteNegativos, esRolProducto } from "@/lib/roles";
 
 const inputType: Record<Columna["tipo"], string> = {
   texto: "text",
@@ -16,6 +16,7 @@ const sustantivoEnlace: Record<string, string> = {
   cliente: "cliente",
   proveedor: "proveedor",
   producto: "producto",
+  servicio: "servicio",
   categoria: "categoría",
 };
 
@@ -97,7 +98,7 @@ export default function DynamicForm({
   // Solo completa Monto si está vacío -- nunca pisa un valor que el usuario
   // ya haya escrito (ej. una venta con descuento puntual).
   function autollenarPrecio(c: Columna, valor: string) {
-    if (c.rol !== "producto" || !cMonto || valores[cMonto.key]) return;
+    if (!esRolProducto(c.rol) || !cMonto || valores[cMonto.key]) return;
     const p = precios?.[c.key]?.[valor];
     const elegido = p?.[listaPrecio] ?? p?.general ?? p?.mayorista ?? p?.minorista;
     if (typeof elegido === "number") setValores((v) => ({ ...v, [cMonto.key]: String(elegido) }));
@@ -126,7 +127,10 @@ export default function DynamicForm({
     // Campos obligatorios según sea un módulo de Ventas o Compras (ver
     // camposObligatorios en roles.ts) -- sin esto se podían guardar ventas sin
     // monto ni producto, que después ni Reportes ni Seguimiento pueden usar.
-    const faltante = columnas.find((c) => c.rol && obligatorios.has(c.rol) && !valores[c.key]?.trim());
+    const faltante = columnas.find((c) => {
+      const rolEfectivo = c.rol === "servicio" ? "producto" : c.rol;
+      return rolEfectivo && obligatorios.has(rolEfectivo) && !valores[c.key]?.trim();
+    });
     if (faltante) return setError(`Falta completar "${faltante.label}".`);
 
     // Un monto/costo/cantidad negativo es casi siempre un error de tipeo, no una
@@ -165,7 +169,7 @@ export default function DynamicForm({
       <div className="grilla-form">
         {columnas.map((c) => {
           const enlazada = !!c.enlace;
-          const esObligatorio = !!c.rol && obligatorios.has(c.rol);
+          const esObligatorio = !!c.rol && obligatorios.has(c.rol === "servicio" ? "producto" : c.rol);
           const enModoNuevo = enlazada && modoNuevo[c.key];
           const sustantivo = (c.rol && sustantivoEnlace[c.rol]) || "valor";
           const hayExistentes = (opciones?.[c.key] ?? []).length > 0;
@@ -224,7 +228,7 @@ export default function DynamicForm({
                   }}
                 />
               )}
-              {c.rol === "producto" && hayVariasListas(c.key) && (
+              {esRolProducto(c.rol) && hayVariasListas(c.key) && (
                 <select
                   aria-label="Lista de precios"
                   value={listaPrecio}

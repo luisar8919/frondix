@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { crearClienteServidor } from "@/lib/supabase/server";
 import { empresaDelUsuarioServidor } from "@/lib/sesionServidor";
 import { claveValida } from "@/lib/enlaces";
+import { esRolProducto } from "@/lib/roles";
 import { agruparPorDia, type FilaCalendario } from "@/lib/calendario";
 import type { Columna } from "@/lib/excel-parser";
 import { leerTodasLasFilas } from "@/lib/paginacion";
@@ -37,7 +38,7 @@ export async function GET(req: NextRequest) {
   const columnas = dataset.columnas as Columna[];
   const cFecha = columnas.find((c) => c.rol === "fecha" && c.tipo === "fecha" && claveValida(c.key));
   if (!cFecha) return NextResponse.json({ error: "Este módulo no tiene una columna de Fecha marcada" }, { status: 422 });
-  const cProducto = columnas.find((c) => c.rol === "producto" && claveValida(c.key));
+  const cProducto = columnas.find((c) => esRolProducto(c.rol) && claveValida(c.key));
   const cCliente = columnas.find((c) => c.rol === "cliente" && claveValida(c.key));
   const cMonto = columnas.find((c) => c.rol === "monto" && claveValida(c.key));
 

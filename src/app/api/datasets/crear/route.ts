@@ -4,7 +4,7 @@ import { crearClienteServidor } from "@/lib/supabase/server";
 import { limiteModulos } from "@/lib/limites";
 import { tieneSuscripcionActiva } from "@/lib/suscripcion";
 import { plantillaVentas, plantillaCompras, PLANTILLAS_EXTRA } from "@/lib/plantillasModulo";
-import { tipoModulo } from "@/lib/roles";
+import { tipoModulo, esRolProducto } from "@/lib/roles";
 import { esStock, esMenu, esServicios } from "@/lib/stock";
 import type { Regla } from "@/lib/reglas";
 import { plantillaPorClave } from "@/lib/recetas";
@@ -74,7 +74,7 @@ async function enlazarStockAutomatico(supabase: SupabaseClient, empresaId: strin
       const columnas = d.columnas as Columna[];
       const tipo = tipoModulo(columnas.map((c) => c.rol), d.nombre);
       if (tipo !== "ventas" && tipo !== "compras") continue;
-      const idx = columnas.findIndex((c) => c.rol === "producto");
+      const idx = columnas.findIndex((c) => esRolProducto(c.rol));
       if (idx === -1 || columnas[idx].enlace) continue;
 
       // "estado" (Pendiente/Activa/En curso...) marca un flujo de trabajo, no

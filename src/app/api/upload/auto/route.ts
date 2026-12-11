@@ -4,7 +4,7 @@ import { crearClienteServidor } from "@/lib/supabase/server";
 import { agruparHojas, type Columna, type GrupoHojas } from "@/lib/excel-parser";
 import { insertarRegistros, deshacerTabla, MAX_FILAS_IMPORTACION } from "@/lib/insertar";
 import { limiteModulos } from "@/lib/limites";
-import { tipoModulo, validarCamposRegistro } from "@/lib/roles";
+import { tipoModulo, validarCamposRegistro, esRolProducto } from "@/lib/roles";
 import { rolRestringido } from "@/lib/permisos";
 import {
   dividirVentasYCompras,
@@ -234,7 +234,7 @@ async function acoplarStock(
   const { data: stockDs } = await supabase.from("datasets").select("nombre, columnas").eq("id", stockDatasetId).single();
   if (!stockDs) return null;
   const columnasStock = stockDs.columnas as Columna[];
-  const colProducto = columnasStock.find((c) => c.rol === "producto");
+  const colProducto = columnasStock.find((c) => esRolProducto(c.rol));
   if (!colProducto) {
     avisos.push(`"${stockDs.nombre}" no tiene una columna de Producto reconocible -- no se le pudieron agregar productos.`);
     return null;
@@ -336,7 +336,7 @@ async function acoplarServicios(
   const { data: serviciosDs } = await supabase.from("datasets").select("nombre, columnas").eq("id", serviciosDatasetId).single();
   if (!serviciosDs) return null;
   const columnasServicios = serviciosDs.columnas as Columna[];
-  const colProducto = columnasServicios.find((c) => c.rol === "producto");
+  const colProducto = columnasServicios.find((c) => esRolProducto(c.rol));
   if (!colProducto) {
     avisos.push(`"${serviciosDs.nombre}" no tiene una columna de Producto reconocible -- no se le pudieron agregar servicios.`);
     return null;
@@ -681,7 +681,7 @@ export async function POST(request: NextRequest) {
       cTipo,
       division,
       tipo: tipoModulo(columnas.map((c) => c.rol), sel?.nombre?.trim() || grupo.hojas[0]),
-      cProducto: columnas.find((c) => c.rol === "producto"),
+      cProducto: columnas.find((c) => esRolProducto(c.rol)),
       cMonto: columnas.find((c) => c.rol === "monto"),
       cFecha: columnas.find((c) => c.rol === "fecha"),
       cCosto: columnas.find((c) => c.rol === "costo"),
@@ -850,8 +850,8 @@ export async function POST(request: NextRequest) {
 
       if (sel?.catalogo && info.cProducto) {
         const productos = valoresDistintos([...separacion.ventas, ...separacion.compras], "producto");
-        const colProductoVentas = rVentas?.columnas.find((c) => c.rol === "producto");
-        const colProductoCompras = rCompras?.columnas.find((c) => c.rol === "producto");
+        const colProductoVentas = rVentas?.columnas.find((c) => esRolProducto(c.rol));
+        const colProductoCompras = rCompras?.columnas.find((c) => esRolProducto(c.rol));
         const enlazar = [
           ...(rVentas && colProductoVentas ? [{ datasetId: rVentas.datasetId, columnaKey: colProductoVentas.key }] : []),
           ...(rCompras && colProductoCompras ? [{ datasetId: rCompras.datasetId, columnaKey: colProductoCompras.key }] : []),
@@ -931,8 +931,8 @@ export async function POST(request: NextRequest) {
 
       if (sel?.catalogo && info.cProducto) {
         const productos = valoresDistintos([...division.ventas, ...division.compras], info.cProducto.key);
-        const colProductoVentas = rVentas?.columnas.find((c) => c.rol === "producto");
-        const colProductoCompras = rCompras?.columnas.find((c) => c.rol === "producto");
+        const colProductoVentas = rVentas?.columnas.find((c) => esRolProducto(c.rol));
+        const colProductoCompras = rCompras?.columnas.find((c) => esRolProducto(c.rol));
         const enlazar = [
           ...(rVentas && colProductoVentas ? [{ datasetId: rVentas.datasetId, columnaKey: colProductoVentas.key }] : []),
           ...(rCompras && colProductoCompras ? [{ datasetId: rCompras.datasetId, columnaKey: colProductoCompras.key }] : []),
@@ -1007,7 +1007,7 @@ export async function POST(request: NextRequest) {
     // cantidad (si no, 0); para Servicios, el precio sale de Monto/Costo.
     if (sel?.catalogo && info.cProducto) {
       const productos = valoresDistintos(grupo.filas, info.cProducto.key);
-      const colProducto = r.columnas.find((c) => c.rol === "producto");
+      const colProducto = r.columnas.find((c) => esRolProducto(c.rol));
       const enlazar = colProducto ? [{ datasetId: r.datasetId, columnaKey: colProducto.key }] : [];
       const catalogo = sel.catalogo === "stock"
         ? sel.destinoStock && sel.destinoStock !== "nuevo"

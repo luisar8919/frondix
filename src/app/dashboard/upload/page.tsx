@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { crearClienteBrowser } from "@/lib/supabase/client";
 import { tieneSuscripcionActiva } from "@/lib/suscripcion";
 import { empresaDelUsuario } from "@/lib/sesion";
-import { ROLES, tipoModulo, type RolColumna } from "@/lib/roles";
+import { ROLES, tipoModulo, esRolProducto, type RolColumna } from "@/lib/roles";
 import { esStock, esServicios } from "@/lib/stock";
 import { PLANTILLAS_REPORTE, plantillasCubiertas, rolesFaltantes } from "@/lib/plantillasReporte";
 import type { Columna } from "@/lib/excel-parser";
@@ -146,8 +146,10 @@ const aEdicion = (
   // el "producto" ahí es un concepto, no algo físico que se cuenta), y
   // "stock" si no (retail real). El usuario elige explícito con el botón de
   // abajo -- nunca se fuerza un tipo sobre otro.
-  const puedeCrearCatalogo = roles.includes("producto") && (tipo === "ventas" || tipo === "compras");
-  const catalogo: EdicionGrupo["catalogo"] = puedeCrearCatalogo ? (roles.includes("estado") ? "servicios" : "stock") : "";
+  const puedeCrearCatalogo = roles.some(esRolProducto) && (tipo === "ventas" || tipo === "compras");
+  const catalogo: EdicionGrupo["catalogo"] = puedeCrearCatalogo
+    ? (roles.includes("servicio") || roles.includes("estado") ? "servicios" : "stock")
+    : "";
   return {
     // Un reporte ya armado no hace falta cargarlo (Frondix arma ese mismo resumen
     // solo, en Reportes): se deja desmarcado por defecto, el usuario lo puede marcar igual.
@@ -682,7 +684,7 @@ function UploadForm() {
                 </div>
               )}
 
-            {ed.incluir && !pareceReporte(g.hojas) && !pareceStock(g.hojas) && ed.columnas.some((c) => c.rol === "producto") && (
+            {ed.incluir && !pareceReporte(g.hojas) && !pareceStock(g.hojas) && ed.columnas.some((c) => esRolProducto(c.rol)) && (
               <div className="alerta alerta-aviso" style={{ marginTop: 14 }}>
                 <p style={{ margin: 0 }}>
                   Como esta tabla tiene columna de Producto, también puedes crear un catálogo con esos valores,

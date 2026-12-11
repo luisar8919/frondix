@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Columna } from "@/lib/excel-parser";
 import { formatearMonto } from "@/lib/moneda";
 import { parsearReceta } from "@/lib/stock";
+import { esRolProducto } from "@/lib/roles";
 
 interface LineaCarrito {
   id: string;
@@ -230,7 +231,7 @@ export default function PuntoDeVenta() {
       setUsaMesasHabilitada(!!body.dataset?.usa_mesas);
       setEsRestaurante((body.otras ?? []).some((d: { plantilla?: string | null }) => d.plantilla === "menu"));
 
-      const cProducto = cols.find((c) => c.rol === "producto" && c.enlace);
+      const cProducto = cols.find((c) => esRolProducto(c.rol) && c.enlace);
       if (!cProducto?.enlace) {
         setError("Este módulo de Ventas no tiene el Producto enlazado a un Stock -- enlázalo desde \"Editar tabla y campos\" para usar el Punto de Venta.");
         setProductos([]);
@@ -274,7 +275,7 @@ export default function PuntoDeVenta() {
   }, [usarMesas, ventasDatasetId]);
 
   const cMonto = useMemo(() => columnas.find((c) => c.rol === "monto"), [columnas]);
-  const cProductoCol = useMemo(() => columnas.find((c) => c.rol === "producto"), [columnas]);
+  const cProductoCol = useMemo(() => columnas.find((c) => esRolProducto(c.rol)), [columnas]);
   const cCliente = useMemo(() => columnas.find((c) => c.rol === "cliente"), [columnas]);
   const cCantidad = useMemo(() => columnas.find((c) => c.rol === "cantidad"), [columnas]);
   // Un Estado (Pendiente/En proceso/Entregado...) es la señal de que este

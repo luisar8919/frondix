@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Columna } from "./excel-parser.ts";
 import { ajustarStockDesdeRegistro, revertirStockDesdeRegistro, parsearReceta } from "./stock.ts";
 import { claveValida } from "./enlaces.ts";
+import { esRolProducto } from "./roles.ts";
 import { normalizarTexto } from "./seguimiento.ts";
 import { enviarPush } from "./push.ts";
 import { enviarCorreo, enviarCorreoAlCliente, type SmtpPropio } from "./email.ts";
@@ -109,7 +110,7 @@ async function dispatchDescontarInsumos(
   datos: Record<string, unknown>,
   signo: 1 | -1
 ): Promise<void> {
-  const cProducto = columnas.find((c) => c.rol === "producto" && c.enlace && claveValida(c.enlace.columnaKey));
+  const cProducto = columnas.find((c) => esRolProducto(c.rol) && c.enlace && claveValida(c.enlace.columnaKey));
   if (!cProducto?.enlace) return;
   const cCantidad = columnas.find((c) => c.rol === "cantidad");
   const cantidadCruda = cCantidad ? Number(datos[cCantidad.key]) : NaN;

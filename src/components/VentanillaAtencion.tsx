@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import DynamicForm from "@/components/DynamicForm";
 import { normalizarTelefonoPE } from "@/lib/seguimiento";
-import { tipoModulo } from "@/lib/roles";
+import { tipoModulo, esRolProducto } from "@/lib/roles";
 import type { Columna } from "@/lib/excel-parser";
 import type { DatasetResumen } from "@/lib/enlaces";
 
@@ -82,7 +82,7 @@ export default function VentanillaAtencion() {
   }, [datasetId]);
 
   const cEstado = columnas.find((c) => c.rol === "estado" && (c.opcionesFijas?.length ?? 0) > 0);
-  const cNombre = columnas.find((c) => c.rol === "cliente") ?? columnas.find((c) => c.rol === "producto");
+  const cNombre = columnas.find((c) => c.rol === "cliente") ?? columnas.find((c) => esRolProducto(c.rol));
   const cTelefono = columnas.find((c) => c.rol === "telefono");
   // Un módulo de Ventas (con Estado) ya se registra desde la pestaña "Vender"
   // (Punto de Venta) -- acá el formulario "Registrar nuevo" sobra. Reservas/

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { Columna } from "@/lib/excel-parser";
 import { liberaElHorario } from "@/lib/agenda";
+import { esRolProducto } from "@/lib/roles";
 
 interface Registro {
   id: string;
@@ -26,7 +27,7 @@ export default function CalendarioAgenda({ columnas, registros }: { columnas: Co
   const cFecha = columnas.find((c) => c.rol === "fecha");
   const cEstado = columnas.find((c) => c.rol === "estado");
   const cCliente = columnas.find((c) => c.rol === "cliente") ?? columnas.find((c) => c.key === "cliente");
-  const cServicio = columnas.find((c) => c.rol === "producto");
+  const cServicio = columnas.find((c) => esRolProducto(c.rol));
 
   const hoy = new Date();
   const [mes, setMes] = useState(new Date(hoy.getFullYear(), hoy.getMonth(), 1));

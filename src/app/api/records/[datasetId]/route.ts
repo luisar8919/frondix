@@ -6,7 +6,7 @@ import { claveValida } from "@/lib/enlaces";
 import { registrarAjusteManual } from "@/lib/stock";
 import { aplicarReglasDesdeRegistro } from "@/lib/reglasAplicar";
 import type { Regla } from "@/lib/reglas";
-import { validarCamposRegistro, tipoModulo } from "@/lib/roles";
+import { validarCamposRegistro, tipoModulo, esRolProducto } from "@/lib/roles";
 import { encontrarChoqueAgenda } from "@/lib/agenda";
 import { datasetBloqueado } from "@/lib/limites";
 import { rolRestringido } from "@/lib/permisos";
@@ -22,12 +22,12 @@ import type { Columna } from "@/lib/excel-parser";
 async function autoCrearEnlazadosFaltantes(supabase: SupabaseClient, columnas: Columna[], datos: Record<string, unknown>) {
   for (const c of columnas) {
     if (!c.enlace) continue;
-    if (c.rol !== "cliente" && c.rol !== "proveedor" && c.rol !== "producto") continue;
+    if (c.rol !== "cliente" && c.rol !== "proveedor" && !esRolProducto(c.rol)) continue;
     const valor = datos[c.key];
     if (valor === null || valor === undefined || valor === "") continue;
     if (!claveValida(c.enlace.columnaKey)) continue;
 
-    if (c.rol === "producto") {
+    if (esRolProducto(c.rol)) {
       const { data: destino } = await supabase.from("datasets").select("columnas").eq("id", c.enlace.datasetId).single();
       if (!(destino?.columnas as Columna[] | undefined)?.some((x) => x.key === "cantidad")) continue; // no es un Stock, se queda estricto
     }
@@ -39,7 +39,7 @@ async function autoCrearEnlazadosFaltantes(supabase: SupabaseClient, columnas: C
       .eq(`data->>${c.enlace.columnaKey}`, String(valor));
     if (!count) {
       const datosNuevo: Record<string, unknown> = { [c.enlace.columnaKey]: String(valor) };
-      if (c.rol === "producto") datosNuevo.cantidad = 0;
+      if (esRolProducto(c.rol)) datosNuevo.cantidad = 0;
       await supabase.from("records").insert({ dataset_id: c.enlace.datasetId, data: datosNuevo });
     }
   }

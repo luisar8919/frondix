@@ -1,6 +1,6 @@
 // "Rol" = qué significa una columna para el negocio (no solo su tipo de dato).
 // El asistente lo necesita para saber, por ejemplo, cuál es el monto de una venta.
-export type RolColumna = "monto" | "fecha" | "cliente" | "producto" | "telefono" | "costo" | "proveedor" | "gastos" | "tipo_movimiento" | "stock" | "cantidad" | "stock_minimo" | "documento" | "direccion" | "correo" | "saldo_pendiente" | "codigo" | "categoria" | "unidad_medida" | "precio_mayorista" | "precio_minorista" | "descuento" | "estado" | "fecha_vencimiento" | "precio" | "composicion";
+export type RolColumna = "monto" | "fecha" | "cliente" | "producto" | "servicio" | "telefono" | "costo" | "proveedor" | "gastos" | "tipo_movimiento" | "stock" | "cantidad" | "stock_minimo" | "documento" | "direccion" | "correo" | "saldo_pendiente" | "codigo" | "categoria" | "unidad_medida" | "precio_mayorista" | "precio_minorista" | "descuento" | "estado" | "fecha_vencimiento" | "precio" | "composicion";
 
 export const ROLES: { valor: RolColumna; etiqueta: string }[] = [
   { valor: "monto", etiqueta: "Monto (importe de la venta o movimiento)" },
@@ -11,7 +11,8 @@ export const ROLES: { valor: RolColumna; etiqueta: string }[] = [
   { valor: "fecha_vencimiento", etiqueta: "Fecha de vencimiento (te avisamos antes de que llegue)" },
   { valor: "cliente", etiqueta: "Cliente" },
   { valor: "proveedor", etiqueta: "Proveedor (a quién le compras)" },
-  { valor: "producto", etiqueta: "Producto o concepto" },
+  { valor: "producto", etiqueta: "Producto (artículo físico que vendes o compras)" },
+  { valor: "servicio", etiqueta: "Servicio (membresía, plan, trabajo... no se cuenta como inventario)" },
   { valor: "telefono", etiqueta: "Teléfono (para WhatsApp)" },
   { valor: "documento", etiqueta: "RUC / DNI" },
   { valor: "direccion", etiqueta: "Dirección" },
@@ -79,6 +80,19 @@ const REGLAS: { rol: RolColumna; patron: RegExp; tipo?: string }[] = [
   { rol: "cliente", patron: /cliente|comprador|nombre/, tipo: "texto" },
 ];
 
+// "servicio" es un ALIAS de "producto" para toda la lógica de negocio (tipo de
+// módulo, campos obligatorios, Punto de Venta, enlaces a Stock/Menú/
+// Servicios...) -- la única diferencia real es la etiqueta que ve el usuario
+// al elegir el rol de una columna. Nunca agregar un chequeo nuevo que compare
+// `c.rol === "producto"` a secas sobre una columna que el usuario pudo haber
+// etiquetado: usar este helper, o una columna "Servicio" dejaría de
+// detectarse ahí. (Las columnas de catálogos que el sistema arma solo
+// -Stock/Menú/Servicios- sí siguen usando el literal "producto" a propósito,
+// nunca varían.)
+export function esRolProducto(rol: RolColumna | null | ""): boolean {
+  return rol === "producto" || rol === "servicio";
+}
+
 export function normalizar(s: string): string {
   return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 }
@@ -129,10 +143,11 @@ const PALABRAS_NO_VENTA = /\bgastos?\b|\begresos?\b|\bpagar\b|\bdeudas?\b|\bpasi
 
 export function tipoModulo(roles: (RolColumna | null | "")[], nombreTabla?: string): TipoModulo {
   const presentes = new Set(roles.filter(Boolean));
+  const tieneProducto = roles.some(esRolProducto);
   if (presentes.has("proveedor")) return "compras";
   if (nombreTabla && PALABRAS_NO_VENTA.test(normalizar(nombreTabla))) return "otro";
-  if (presentes.has("cliente") && (presentes.has("producto") || presentes.has("monto"))) return "ventas";
-  if (presentes.has("producto") && presentes.has("monto")) return "ventas";
+  if (presentes.has("cliente") && (tieneProducto || presentes.has("monto"))) return "ventas";
+  if (tieneProducto && presentes.has("monto")) return "ventas";
   return "otro";
 }
 
@@ -182,7 +197,8 @@ export function validarCamposRegistro(
 ): string | null {
   const obligatorios = new Set(camposObligatorios(tipoModulo(columnas.map((c) => c.rol), nombreTabla)));
   for (const c of columnas) {
-    if (!c.rol || !obligatorios.has(c.rol)) continue;
+    const rolEfectivo = c.rol === "servicio" ? "producto" : c.rol;
+    if (!rolEfectivo || !obligatorios.has(rolEfectivo)) continue;
     const v = datos[c.key];
     if (v === null || v === undefined || String(v).trim() === "") return `Falta completar "${c.label}".`;
   }

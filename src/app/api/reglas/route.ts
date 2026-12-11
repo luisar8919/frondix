@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { crearClienteServidor } from "@/lib/supabase/server";
 import { empresaDelUsuarioServidor } from "@/lib/sesionServidor";
 import { rolRestringido, rolEnEmpresa } from "@/lib/permisos";
-import { tipoModulo } from "@/lib/roles";
+import { tipoModulo, esRolProducto } from "@/lib/roles";
 import { esStock, esMenu } from "@/lib/stock";
 import { claveValida } from "@/lib/enlaces";
 import type { Columna } from "@/lib/excel-parser";
@@ -40,7 +40,7 @@ export async function GET() {
   // que la UI lo muestre armado con su propia estructura, no solo un título.
   function infoAjustarStock(columnas: Columna[], nombre: string) {
     const tipo = tipoModulo(columnas.map((c) => c.rol), nombre);
-    const cProducto = columnas.find((c) => c.rol === "producto" && c.enlace && claveValida(c.enlace.columnaKey));
+    const cProducto = columnas.find((c) => esRolProducto(c.rol) && c.enlace && claveValida(c.enlace.columnaKey));
     if (!cProducto?.enlace) return null;
     const destinoDs = todos.find((d) => d.id === cProducto.enlace!.datasetId);
     if (!destinoDs) return null;
