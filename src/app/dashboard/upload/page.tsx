@@ -77,11 +77,22 @@ interface ModuloExistente {
 // varios candidatos del mismo tipo, se prioriza el de nombre igual al de esta
 // hoja). Evita el duplicado real reportado ("Membresías (2)" en vez de cargar
 // en la "Membresías" vacía que ya existía).
+//
+// Mismo motivo cuando NO hay preferidosIds (ej. se llega a "Subir Excel" desde
+// el menú principal, no desde el onboarding): si esta empresa tiene un único
+// módulo existente de ese tipo, no hay ambigüedad real que elegir -- es el
+// mismo "Falta configurar..." reportado con Farmacia (el Stock vacío que creó
+// el asistente de "Agregar módulo" quedaba huérfano, y la carga creaba un
+// "Stock" nuevo al lado). Con 2+ candidatos sí puede ser una 2da línea de
+// negocio real dentro de la misma empresa, así que se deja en "nuevo".
 function destinoPorDefecto(lista: ModuloExistente[], preferidosIds: Set<string>, nombreGrupo: string): string {
   const candidatos = lista.filter((m) => preferidosIds.has(m.id));
-  if (candidatos.length === 0) return "nuevo";
-  const exacto = candidatos.find((m) => m.nombre.trim().toLowerCase() === nombreGrupo.trim().toLowerCase());
-  return (exacto ?? candidatos[0]).id;
+  if (candidatos.length > 0) {
+    const exacto = candidatos.find((m) => m.nombre.trim().toLowerCase() === nombreGrupo.trim().toLowerCase());
+    return (exacto ?? candidatos[0]).id;
+  }
+  if (lista.length === 1) return lista[0].id;
+  return "nuevo";
 }
 
 // Selector "Crear un módulo nuevo" vs "Cargar en <módulo ya existente>" --
