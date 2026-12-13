@@ -184,7 +184,13 @@ const aEdicion = (
     destinoNormal: !dividir && !separar
       ? tipo === "ventas" ? destinoPorDefecto(existentes.ventas, preferidosIds, g.nombreSugerido)
         : tipo === "compras" ? destinoPorDefecto(existentes.compras, preferidosIds, g.nombreSugerido)
-          : "nuevo"
+          // Una pestaña ya reconocida como Stock (ver pareceStock, misma señal
+          // que dispara el aviso "Detectamos una pestaña de Stock" de abajo)
+          // cae en tipoModulo() === "otro" -- no tiene Cliente/Monto -- así que
+          // sin este caso nunca entraba a destinoPorDefecto y siempre creaba un
+          // módulo nuevo, aunque ya existiera uno de Stock para acoplar.
+          : pareceStock(g.hojas) ? destinoPorDefecto(existentes.stock, preferidosIds, g.nombreSugerido)
+            : "nuevo"
       : "nuevo",
     destinoVentas: dividir || separar ? destinoPorDefecto(existentes.ventas, preferidosIds, g.nombreSugerido) : "nuevo",
     destinoCompras: dividir || separar ? destinoPorDefecto(existentes.compras, preferidosIds, g.nombreSugerido) : "nuevo",
@@ -584,11 +590,14 @@ function UploadForm() {
 
             {ed.incluir && !ed.dividir && !ed.separar && (() => {
               const tipoEd = tipoModulo(ed.columnas.map((c) => c.rol || null), ed.nombre);
-              const lista = tipoEd === "ventas" ? modulosExistentes.ventas : tipoEd === "compras" ? modulosExistentes.compras : [];
+              const esStockEd = tipoEd === "otro" && pareceStock(g.hojas);
+              const etiquetaTipo = tipoEd === "ventas" ? "Ventas" : tipoEd === "compras" ? "Compras" : esStockEd ? "Stock" : null;
+              if (!etiquetaTipo) return null;
+              const lista = tipoEd === "ventas" ? modulosExistentes.ventas : tipoEd === "compras" ? modulosExistentes.compras : modulosExistentes.stock;
               if (lista.length === 0) return null;
               return (
                 <SelectorDestino
-                  etiqueta={`Ya tienes un módulo de ${tipoEd === "ventas" ? "Ventas" : "Compras"} -- ¿cargar los datos ahí, o crear uno nuevo y separado?`}
+                  etiqueta={`Ya tienes un módulo de ${etiquetaTipo} -- ¿cargar los datos ahí, o crear uno nuevo y separado?`}
                   lista={lista}
                   valor={ed.destinoNormal}
                   onChange={(v) => cambiarGrupo(pestanaActiva, { destinoNormal: v })}
