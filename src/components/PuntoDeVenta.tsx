@@ -1024,7 +1024,7 @@ export default function PuntoDeVenta() {
               </div>
             ))}
 
-            {carrito.length > 1 && (
+            {usaMesasHabilitada && carrito.length > 1 && (
               <button
                 type="button"
                 className="btn btn-fantasma"
