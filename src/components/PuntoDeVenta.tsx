@@ -1059,18 +1059,20 @@ export default function PuntoDeVenta() {
 
             {carrito.length > 0 && (
               <>
-                <div className="campo" style={{ marginTop: 10, display: "flex", gap: 6, alignItems: "center" }}>
-                  <label className="pequeno">Dividir entre</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={dividirEntre}
-                    onChange={(e) => setDividirEntre(Math.max(1, Number(e.target.value) || 1))}
-                    style={{ width: 55 }}
-                    aria-label="Dividir cuenta entre"
-                  />
-                  <span className="pequeno">personas</span>
-                </div>
+                {usaMesasHabilitada && (
+                  <div className="campo" style={{ marginTop: 10, display: "flex", gap: 6, alignItems: "center" }}>
+                    <label className="pequeno">Dividir entre</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={dividirEntre}
+                      onChange={(e) => setDividirEntre(Math.max(1, Number(e.target.value) || 1))}
+                      style={{ width: 55 }}
+                      aria-label="Dividir cuenta entre"
+                    />
+                    <span className="pequeno">personas</span>
+                  </div>
+                )}
                 {dividirEntre > 1 && (
                   <p className="suave pequeno" style={{ textAlign: "right", margin: "4px 0 0" }}>
                     {formatearMonto(total / dividirEntre, "PEN")} c/u
