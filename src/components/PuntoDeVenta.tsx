@@ -1211,7 +1211,7 @@ export default function PuntoDeVenta() {
                               const cantidad = Math.max(0, Number(e.target.value) || 0);
                               setConfirmando((c) => (c ? { ...c, items: c.items.map((it, j) => (j === i ? { ...it, cantidad } : it)) } : c));
                             }}
-                            style={{ width: 70, borderColor: sinAlcanzar ? "var(--error)" : undefined }}
+                            style={{ width: 90, borderColor: sinAlcanzar ? "var(--error)" : undefined }}
                             aria-label={`Cantidad de ${item.nombre}`}
                           />
                         </div>
