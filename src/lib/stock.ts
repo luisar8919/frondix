@@ -109,13 +109,13 @@ export function parsearReceta(texto: string): { nombre: string; cantidad: number
     .filter((i) => i.nombre && Number.isFinite(i.cantidad) && i.cantidad > 0);
 }
 
-// ¿Alcanza el Stock real para 1 unidad de esta receta? `cantidadesInsumos` es
-// nombre de insumo -> cantidad disponible (0 si no está en el mapa). Usada
-// por el Punto de Venta (vía /api/records/[id]/valores) para bloquear un
-// producto de Menú/servicio solo cuando sus insumos de verdad faltan -- un
-// producto sin receta nunca llama a esto (no requiere insumos, nunca bloquea).
-export function insumosAlcanzan(receta: string, cantidadesInsumos: Record<string, number>): boolean {
-  return parsearReceta(receta).every((i) => (cantidadesInsumos[i.nombre] ?? 0) >= i.cantidad);
+// ¿Alcanza el Stock real para `multiplicador` unidades de esta receta?
+// `cantidadesInsumos` es nombre de insumo -> cantidad disponible (0 si no
+// está en el mapa). `multiplicador` por defecto es 1 (una unidad vendida,
+// el uso de siempre desde el Punto de Venta); fabricarProducto (más abajo)
+// lo usa con la cantidad a fabricar.
+export function insumosAlcanzan(receta: string, cantidadesInsumos: Record<string, number>, multiplicador = 1): boolean {
+  return parsearReceta(receta).every((i) => (cantidadesInsumos[i.nombre] ?? 0) >= i.cantidad * multiplicador);
 }
 
 // Deja registro del movimiento en el Kardex (movimientos_stock) -- "mejor
@@ -333,6 +333,92 @@ async function dispatchDescontarInsumosMenu(
       motivo: `Insumo de "${producto}" (Menú)`,
     });
   }
+}
+
+// Botón "Fabricación" de un Menú/receta (ver CLAUDE.md, pedido para negocios
+// que fabrican el producto ANTES de venderlo -- ej. una embotelladora -- a
+// diferencia de un Menú de restaurante, que arma el plato recién al vender,
+// ver dispatchDescontarInsumosMenu de arriba). Un solo botón hace las 2
+// cosas de un lote de producción: descuenta los insumos de la receta (mismo
+// Stock real que ya usa cualquier venta, ver esStock de arriba) y suma esa
+// cantidad al Stock de producto terminado -- que es simplemente OTRO módulo
+// de Stock, enlazado desde la propia columna Producto de este Menú (mismo
+// mecanismo de Enlaces que ya existe, ver datasetStockDe: antes solo lo
+// usaba el Producto de Ventas/Compras, acá se reusa tal cual sobre el
+// Producto del propio Menú). Así Ventas puede, sin tocarse, enlazar su
+// Producto a ESE Stock terminado (consumo directo, sin receta) en vez de al
+// Menú (consumo de insumos en el momento) -- las 2 formas ya convivían en
+// ajustarStockDesdeRegistro, acá solo se decide a cuál apuntar.
+export async function fabricarProducto(
+  supabase: SupabaseClient,
+  empresaId: string,
+  menuDatasetId: string,
+  columnasMenu: Columna[],
+  producto: string,
+  cantidad: number,
+  userId: string | null
+): Promise<{ error: string } | { ok: true }> {
+  if (!esMenu(columnasMenu)) return { error: "Este módulo no tiene una receta (composición) configurada." };
+  if (!(cantidad > 0) || !producto.trim()) return { error: "Falta el producto o la cantidad." };
+
+  const cProducto = columnasMenu.find((c) => esRolProducto(c.rol))!;
+  const cComposicion = columnasMenu.find((c) => c.rol === "composicion")!;
+  const { data: filaMenu } = await supabase
+    .from("records")
+    .select("data")
+    .eq("dataset_id", menuDatasetId)
+    .eq(`data->>${cProducto.key}`, producto)
+    .maybeSingle();
+  const composicionTexto = filaMenu ? String((filaMenu.data as Record<string, unknown>)[cComposicion.key] ?? "") : "";
+  const insumos = parsearReceta(composicionTexto);
+
+  const stockVenta = await datasetStockDe(supabase, empresaId, columnasMenu);
+  if (!stockVenta) return { error: `Enlaza el Producto de este módulo a un Stock para venta, desde Enlaces, antes de fabricar "${producto}".` };
+
+  // Receta sin insumos cargados (opcional por ítem, mismo criterio que el
+  // resto del archivo): fabricar igual, solo no hay nada que descontar.
+  if (insumos.length > 0) {
+    const { data: datasets } = await supabase.from("datasets").select("id, columnas").eq("empresa_id", empresaId);
+    // Excluye el propio Stock de venta (destino, ya resuelto arriba) de la
+    // búsqueda -- BUG REAL encontrado probando esto: el Stock de venta
+    // TAMBIÉN cumple esStock (Producto + "cantidad"), así que sin este
+    // filtro "el primer Stock de la empresa" podía devolver el stock de
+    // venta (con sus propias cantidades, nada que ver con los insumos) en
+    // vez del stock real de insumos -- "no alcanzan los insumos" aunque sí
+    // alcanzaran, porque comparaba contra el mapa equivocado.
+    const stockInsumos = (datasets ?? []).find((d) => d.id !== stockVenta.id && esStock(d.columnas as Columna[]));
+    if (!stockInsumos) return { error: "No hay un módulo de Stock de insumos configurado para descontar la receta." };
+    const cProductoInsumos = (stockInsumos.columnas as Columna[]).find((c) => c.rol === "producto")!;
+
+    const { data: filasInsumos } = await supabase.from("records").select("data").eq("dataset_id", stockInsumos.id).is("eliminado_en", null);
+    const cantidadesInsumos: Record<string, number> = {};
+    for (const fila of filasInsumos ?? []) {
+      const nombre = String((fila.data as Record<string, unknown>)[cProductoInsumos.key] ?? "").trim();
+      const n = Number((fila.data as Record<string, unknown>).cantidad);
+      if (nombre && Number.isFinite(n)) cantidadesInsumos[nombre] = n;
+    }
+    if (!insumosAlcanzan(composicionTexto, cantidadesInsumos, cantidad)) {
+      return { error: `No alcanzan los insumos en Stock para fabricar ${cantidad} de "${producto}".` };
+    }
+
+    for (const insumo of insumos) {
+      await ajustarStock(supabase, stockInsumos.id, cProductoInsumos.key, insumo.nombre, -cantidad * insumo.cantidad, {
+        empresaId,
+        tipo: "ajuste",
+        userId,
+        motivo: `Fabricación de "${producto}"`,
+      });
+    }
+  }
+
+  await ajustarStock(supabase, stockVenta.id, stockVenta.claveProducto, producto, cantidad, {
+    empresaId,
+    tipo: "ajuste",
+    userId,
+    motivo: "Fabricación",
+  });
+
+  return { ok: true };
 }
 
 // Al editar un registro: deshace el efecto que tenía en Stock con los datos

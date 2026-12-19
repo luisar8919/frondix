@@ -6,6 +6,7 @@ import DynamicTable from "@/components/DynamicTable";
 import DynamicForm from "@/components/DynamicForm";
 import EditarTabla from "@/components/EditarTabla";
 import KardexProducto from "@/components/KardexProducto";
+import FabricarProducto from "@/components/FabricarProducto";
 import CalendarioAgenda from "@/components/CalendarioAgenda";
 import AdjuntosRegistro from "@/components/AdjuntosRegistro";
 import { esAgenda } from "@/lib/agenda";
@@ -15,8 +16,8 @@ import type { Columna } from "@/lib/excel-parser";
 import type { Regla } from "@/lib/reglas";
 import { filtrarRegistros } from "@/lib/buscar";
 import { filtrarPorColumna, relacionesEntrantes, type DatasetResumen } from "@/lib/enlaces";
-import { esStock } from "@/lib/stock";
-import { tipoModulo } from "@/lib/roles";
+import { esStock, esMenu } from "@/lib/stock";
+import { tipoModulo, esRolProducto } from "@/lib/roles";
 import { crearClienteBrowser } from "@/lib/supabase/client";
 import { empresaDelUsuario } from "@/lib/sesion";
 
@@ -383,6 +384,12 @@ export default function DatasetPage({
             const cProducto = dataset.columnas.find((c) => c.rol === "producto")!;
             const productos = [...new Set(registros.map((r) => r.data[cProducto.key]?.toString().trim()).filter((p): p is string => !!p))].sort((a, b) => a.localeCompare(b, "es"));
             return <KardexProducto datasetId={datasetId} productos={productos} />;
+          })()}
+
+          {esMenu(dataset.columnas) && (() => {
+            const cProducto = dataset.columnas.find((c) => esRolProducto(c.rol))!;
+            const productos = [...new Set(registros.map((r) => r.data[cProducto.key]?.toString().trim()).filter((p): p is string => !!p))].sort((a, b) => a.localeCompare(b, "es"));
+            return <FabricarProducto datasetId={datasetId} productos={productos} onFabricado={cargar} />;
           })()}
         </>
       )}
