@@ -93,7 +93,7 @@ export default function Portada() {
                         height: 28,
                         fontSize: 13,
                         flex: "none",
-                        background: hecho || activo ? "var(--verde-600)" : "var(--verde-100)",
+                        background: hecho ? "var(--verde-600)" : activo ? "var(--sol-500)" : "var(--verde-100)",
                         color: hecho || activo ? "#fff" : "var(--verde-700)",
                       }}
                     >
@@ -113,9 +113,9 @@ export default function Portada() {
             <h2>Tu Excel funciona perfecto, hasta el día que…</h2>
             <p>Si alguna de estas te suena, esto es para ti.</p>
           </div>
-          <div className="grilla-4 carrusel">
+          <div className="dolor-lista">
             {dolores.map((d) => (
-              <div key={d.titulo} className="tarjeta dolor">
+              <div key={d.titulo} className="dolor-item">
                 <h3>{d.titulo}</h3>
                 <p>{d.texto}</p>
               </div>
@@ -140,12 +140,14 @@ export default function Portada() {
             <h2>5 pasos. Tu ERP andando.</h2>
             <p>Sin cursos, sin instalar nada y sin cambiar tu forma de trabajar.</p>
           </div>
-          <div className="grilla-5 carrusel">
+          <div className="pasos-timeline">
             {pasos.map((p, i) => (
-              <div key={p.titulo} className="tarjeta">
+              <div key={p.titulo} className="pasos-paso">
                 <span className="paso-num">{i + 1}</span>
-                <h3>{p.titulo}</h3>
-                <p className="suave" style={{ margin: 0 }}>{p.texto}</p>
+                <div className="pasos-paso-texto">
+                  <h3>{p.titulo}</h3>
+                  <p>{p.texto}</p>
+                </div>
               </div>
             ))}
           </div>
@@ -157,12 +159,14 @@ export default function Portada() {
             <h2>Tú no estructuras nada. Nosotros sí.</h2>
             <p>Ningún otro sistema arma tus módulos solo a partir de tu Excel desordenado. Esto es lo que ganas apenas lo subes.</p>
           </div>
-          <div className="grilla-3 carrusel">
+          <div className="dif-lista">
             {diferenciadores.map((d) => (
-              <div key={d.titulo} className="tarjeta">
-                <span aria-hidden="true" style={{ fontSize: 28, display: "block", marginBottom: 10 }}>{d.icono}</span>
-                <h3>{d.titulo}</h3>
-                <p className="suave" style={{ margin: 0 }}>{d.texto}</p>
+              <div key={d.titulo} className="dif-item">
+                <span className="dif-icono" aria-hidden="true">{d.icono}</span>
+                <div>
+                  <h3>{d.titulo}</h3>
+                  <p>{d.texto}</p>
+                </div>
               </div>
             ))}
           </div>
