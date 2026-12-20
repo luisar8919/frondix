@@ -21,8 +21,10 @@ const publicos = [
 
 const pasos = [
   { titulo: "Sube tu Excel", texto: "El que ya usas, aunque esté desordenado. Si tiene varias hojas, las ordenamos por ti." },
-  { titulo: "Revisa las columnas", texto: "Confirmas qué es cada dato: producto, cliente, monto, fecha. Toma un minuto." },
-  { titulo: "Carga y busca", texto: "Tienes tu módulo, un formulario para agregar registros y un buscador. Sin configurar nada." },
+  { titulo: "Confirma tus columnas", texto: "Detectamos producto, cliente, monto, fecha. Tú solo confirmas: toma un minuto." },
+  { titulo: "Tu módulo se arma solo", texto: "Sin plantillas que llenar ni campos que inventar." },
+  { titulo: "Enlaza tus módulos", texto: "Si vendes con stock, recetas o fabricas lo que vendes, conecta Ventas a Stock o a Recetas con un clic." },
+  { titulo: "Tu ERP ya funciona", texto: "Formulario de carga, buscador y reportes, listos para usar." },
 ];
 
 // Lo que diferencia a Frondix de "armar un Excel más bonito" -- estructuración
@@ -31,6 +33,7 @@ const pasos = [
 // funciona hoy en el producto y es vendible: stock que se ajusta solo,
 // reportes listos para decidir, datos para SUNAT, multi-moneda y celular.
 const diferenciadores = [
+  { icono: "🔗", titulo: "Flexible a tu negocio", texto: "Enlaza Ventas directo a tu Stock, o a tus Recetas si fabricas lo que vendes. Tú decides cómo se descuenta cada venta, sin que nadie te imponga un solo modelo." },
   { icono: "🧩", titulo: "Se estructura solo", texto: "Subes tu Excel desordenado y Frondix detecta qué es cada columna (producto, cliente, monto, fecha) y arma el módulo. No hay plantillas que llenar ni campos que inventar." },
   { icono: "📦", titulo: "Stock que se ajusta solo", texto: "Cada venta o compra suma o descuenta stock automáticamente, con alertas cuando un producto está por acabarse." },
   { icono: "📊", titulo: "Visibilidad para decidir", texto: "Ganancia neta, productos más vendidos y flujo de caja, actualizados solos cada vez que registras algo." },
@@ -55,18 +58,19 @@ export default function Portada() {
       <main>
         <section className="contenedor hero">
           <div>
-            <span className="eyebrow">Para negocios que llevan todo en Excel</span>
-            <h1>¿Alguna vez perdiste una venta, un cliente o datos por culpa de tu Excel?</h1>
+            <span className="eyebrow">Tu propio ERP, sin programar</span>
+            <h1>Genera tu propio ERP en 5 pasos.</h1>
             <p className="entrada">
-              Si nunca te pasó, tu Excel está bien como está. Si te pasó, Frondix convierte esa misma hoja de cálculo
-              en una herramienta que no se rompe, donde cada persona ve solo lo que le corresponde.
+              Sin instalar nada y sin depender de un equipo de IT. Si sabes usar un Excel, ya sabes desplegar tu
+              sistema de gestión completo, hoy mismo.
             </p>
             <p className="suave pequeno" style={{ marginTop: 10 }}>
-              Nada de cursos ni manuales de 40 páginas: si sabes usar un Excel, ya sabes usar Frondix.
+              Desde revender productos de Amazon hasta llevar el stock de un restaurante: arma el ERP que tu negocio
+              necesita, sin cursos ni manuales de 40 páginas.
             </p>
             <div className="hero-cta">
-              <Link href="/signup" className="btn btn-primario btn-grande">Pruébalo con tu propio Excel</Link>
-              <a href="#agenda" className="btn btn-secundario btn-grande">Agenda una reunión</a>
+              <Link href="/signup" className="btn btn-primario btn-grande">Empieza ahora, es gratis</Link>
+              <a href="#como-funciona" className="btn btn-secundario btn-grande">Ver los 5 pasos</a>
             </div>
             <p className="ayuda" style={{ marginTop: 14 }}>Gratis para empezar. Sin tarjeta.</p>
           </div>
@@ -74,18 +78,31 @@ export default function Portada() {
           <div className="tarjeta tarjeta-elevada maqueta" aria-hidden="true">
             <div className="maqueta-barra"><span /><span /><span /></div>
             <div className="maqueta-cuerpo">
-              <div className="maqueta-buscar"><span>Buscar: ana</span><span className="insignia">1 de 5</span></div>
-              <table>
-                <thead>
-                  <tr><th>Cliente</th><th>Servicio</th><th className="num">Monto</th></tr>
-                </thead>
-                <tbody>
-                  <tr><td>Ana Torres</td><td>Cambio de aceite</td><td className="num">S/ 120</td></tr>
-                  <tr><td>Luis Ramírez</td><td>Alineamiento</td><td className="num">S/ 80</td></tr>
-                  <tr><td>Carla Quispe</td><td>Filtro de aire</td><td className="num">S/ 45</td></tr>
-                  <tr><td>Marta Díaz</td><td>Batería</td><td className="num">S/ 380</td></tr>
-                </tbody>
-              </table>
+              {pasos.map((p, i) => {
+                const hecho = i < 2;
+                const activo = i === 2;
+                return (
+                  <div
+                    key={p.titulo}
+                    style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderBottom: i < pasos.length - 1 ? "1px solid var(--linea)" : "none" }}
+                  >
+                    <span
+                      className="paso-num"
+                      style={{
+                        width: 28,
+                        height: 28,
+                        fontSize: 13,
+                        flex: "none",
+                        background: hecho || activo ? "var(--verde-600)" : "var(--verde-100)",
+                        color: hecho || activo ? "#fff" : "var(--verde-700)",
+                      }}
+                    >
+                      {hecho ? "✓" : i + 1}
+                    </span>
+                    <span className={activo ? undefined : "suave"} style={{ fontSize: 14, fontWeight: activo ? 700 : 400 }}>{p.titulo}</span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </section>
@@ -120,10 +137,10 @@ export default function Portada() {
         <section id="como-funciona" className="seccion contenedor">
           <div className="seccion-titulo">
             <span className="eyebrow">La solución</span>
-            <h2>De tu Excel a tus módulos en pocos minutos</h2>
+            <h2>5 pasos. Tu ERP andando.</h2>
             <p>Sin cursos, sin instalar nada y sin cambiar tu forma de trabajar.</p>
           </div>
-          <div className="grilla-3 carrusel">
+          <div className="grilla-5 carrusel">
             {pasos.map((p, i) => (
               <div key={p.titulo} className="tarjeta">
                 <span className="paso-num">{i + 1}</span>
@@ -252,9 +269,9 @@ export default function Portada() {
 
         <section className="contenedor" style={{ paddingBottom: 56 }}>
           <div className="banda-cta">
-            <h2>Cultiva tu cartera de clientes</h2>
-            <p>Sube tu Excel y mira cómo queda. Toma menos de lo que tarda en enfriarse un café.</p>
-            <Link href="/signup" className="btn btn-claro btn-grande">Probar Frondix gratis</Link>
+            <h2>Despliega tu propio ERP hoy</h2>
+            <p>Sube tu Excel y en 5 pasos tienes tu sistema funcionando. Toma menos de lo que tarda en enfriarse un café.</p>
+            <Link href="/signup" className="btn btn-claro btn-grande">Empieza tus 5 pasos, gratis</Link>
             <p className="suave pequeno" style={{ marginTop: 10 }}>Sin contrato. Cancela cuando quieras.</p>
           </div>
         </section>
@@ -272,7 +289,7 @@ export default function Portada() {
       <footer className="pie">
         <div className="contenedor pie-fila">
           <Logo />
-          <span>Cultiva tu cartera de clientes.</span>
+          <span>Tu ERP, listo en 5 pasos.</span>
         </div>
         <div className="contenedor" style={{ display: "flex", gap: 16, flexWrap: "wrap", paddingBottom: 20 }}>
           <Link href="/terminos" className="suave pequeno">Términos y condiciones</Link>

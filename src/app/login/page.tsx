@@ -66,7 +66,7 @@ function LoginForm() {
       <main className="auth-centro">
         <div className="tarjeta tarjeta-elevada auth-tarjeta">
           <h1>Ingresar</h1>
-          <p className="suave">Vuelve a tu panel para seguir cultivando tu cartera.</p>
+          <p className="suave">Vuelve a tu panel para seguir gestionando tu negocio.</p>
           <form onSubmit={onSubmit}>
             <div className="campo">
               <label htmlFor="email">Email</label>

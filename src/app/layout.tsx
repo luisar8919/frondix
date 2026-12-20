@@ -6,7 +6,7 @@ const fuente = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-sans", 
 
 export const metadata: Metadata = {
   title: "Frondix",
-  description: "Cultiva tu cartera de clientes. Convierte tu Excel en una herramienta que no se rompe.",
+  description: "Genera tu propio ERP en 5 pasos. Convierte tu Excel en una herramienta que no se rompe.",
 };
 
 export const viewport: Viewport = { themeColor: "#237a50" };

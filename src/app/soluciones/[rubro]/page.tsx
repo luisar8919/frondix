@@ -97,7 +97,7 @@ export default async function LandingRubroPage({ params }: { params: Promise<{ r
       <footer className="pie">
         <div className="contenedor pie-fila">
           <Logo />
-          <span>Cultiva tu cartera de clientes.</span>
+          <span>Tu ERP, listo en 5 pasos.</span>
         </div>
       </footer>
     </>

@@ -181,6 +181,7 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .grilla-2 { display: grid; gap: 16px; grid-template-columns: repeat(2, 1fr); }
 .grilla-3 { display: grid; gap: 16px; grid-template-columns: repeat(3, 1fr); }
 .grilla-4 { display: grid; gap: 16px; grid-template-columns: repeat(4, 1fr); }
+.grilla-5 { display: grid; gap: 16px; grid-template-columns: repeat(5, 1fr); }
 .dolor { position: relative; padding-top: 28px; }
 .dolor::before { content: ""; position: absolute; top: 0; left: 24px; width: 36px; height: 5px; border-radius: 0 0 6px 6px; background: var(--sol-500); }
 .dolor p { color: var(--suave); margin: 0; }
@@ -274,7 +275,7 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 /* ----- Movil ----- */
 @media (max-width: 860px) {
   .hero { grid-template-columns: 1fr; gap: 32px; padding-block: 40px 32px; }
-  .grilla-2, .grilla-3, .grilla-4 { grid-template-columns: 1fr; }
+  .grilla-2, .grilla-3, .grilla-4, .grilla-5 { grid-template-columns: 1fr; }
   .precios, .precios-3 { grid-template-columns: 1fr; }
   .seccion { padding-block: 40px; }
   .banda-cta { padding: 36px 20px; }
