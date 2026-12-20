@@ -54,7 +54,11 @@ const REGLAS: { rol: RolColumna; patron: RegExp; tipo?: string }[] = [
   { rol: "fecha_vencimiento", patron: /venc(e|i)miento|caduc|expira/, tipo: "fecha" },
   { rol: "fecha", patron: /fecha|date/, tipo: "fecha" },
   { rol: "tipo_movimiento", patron: /^tipo$|tipo.*(movim|transac|registro)/, tipo: "texto" },
-  { rol: "estado", patron: /^estado$|^status$/, tipo: "texto" },
+  // Antes exigía el nombre exacto "Estado"/"Status" -- en la práctica real los
+  // Excels casi siempre lo nombran con sufijo (Estado_Cita, Estado_Pedido,
+  // Estado_Factura...), y esa variante nunca se detectaba. Se saca el ancla
+  // ^$ para aceptar cualquier columna que contenga la palabra.
+  { rol: "estado", patron: /estado|status/, tipo: "texto" },
   { rol: "stock_minimo", patron: /stock.?min|minimo|reorden|punto.?de.?pedido/, tipo: "numero" },
   { rol: "stock", patron: /^stock$|inventario|existencia/, tipo: "numero" },
   { rol: "unidad_medida", patron: /unidad.*medida|unid\.?\s*med/, tipo: "texto" },
@@ -71,13 +75,25 @@ const REGLAS: { rol: RolColumna; patron: RegExp; tipo?: string }[] = [
   { rol: "precio_minorista", patron: /minorista/, tipo: "numero" },
   { rol: "descuento", patron: /descuento/, tipo: "numero" },
   { rol: "precio", patron: /precio/, tipo: "numero" },
-  { rol: "monto", patron: /monto|venta|importe|total|ingreso|entrada/, tipo: "numero" },
+  // Honorario/Tarifa/Flete/Presupuesto/Capital/Cobrado son el "monto" real en
+  // negocios de servicios B2B (contadores, agencias, transporte,
+  // constructoras, prestamistas) -- antes solo se reconocía vocabulario de
+  // retail (venta/importe/total), y esas columnas quedaban sin ningún rol,
+  // bloqueando "Ventas por mes"/"Flujo de caja".
+  { rol: "monto", patron: /monto|venta|importe|total|ingreso|entrada|tarifa|honorario|flete|presupuesto|capital|cobrad/, tipo: "numero" },
+  { rol: "servicio", patron: /^servicio\.?s?$/, tipo: "texto" },
   { rol: "costo", patron: /costo|gasto|egreso/, tipo: "numero" },
   { rol: "codigo", patron: /\bsku\b|codigo/, tipo: "texto" },
   { rol: "categoria", patron: /categoria|rubro/, tipo: "texto" },
   { rol: "producto", patron: /producto|juego|item|articulo|descripcion|concepto|detalle/, tipo: "texto" },
   { rol: "proveedor", patron: /proveedor|vendedor|distribuidor/, tipo: "texto" },
-  { rol: "cliente", patron: /cliente|comprador|nombre/, tipo: "texto" },
+  // "dueño"/"dueno" (normalizar() saca tildes, incluida la ñ) se agrega como
+  // sinónimo real de cliente (veterinarias, talleres...). El "nombre" bare
+  // queda, pero con un freno: si la MISMA columna también nombra a una
+  // mascota (ej. "Nombre_Mascota"), no es la persona que paga y no debe caer
+  // en Cliente -- bug real encontrado en la prueba de 20 escenarios
+  // (Veterinaria, donde el dueño real quedaba sin rol).
+  { rol: "cliente", patron: /cliente|comprador|due.?o|(?!.*mascota).*nombre/, tipo: "texto" },
 ];
 
 // "servicio" es un ALIAS de "producto" para toda la lógica de negocio (tipo de
@@ -113,11 +129,21 @@ export function sugerirRoles(
   columnas: { key: string; label: string; tipo: string }[]
 ): Record<string, RolColumna> {
   const asignados: Record<string, RolColumna> = {};
+  // Un "Precio" bare (sin "mayorista"/"minorista") es ambiguo entre el rol
+  // "precio" (plato de Menú) y "precio_minorista" (venta al público) -- ver
+  // el comentario de REGLAS más arriba. Cuando la misma tabla también trae
+  // una columna de Costo, el patrón real es de inventario/reventa (Bodega,
+  // Ferretería, Boutique, Carpintería...), no de un Menú de platos -- un
+  // Menú real casi nunca registra el costo de cada plato en el mismo Excel.
+  // Encontrado en la prueba de 20 escenarios: 7 de 7 casos de "Precio" mal
+  // clasificado como Menú traían también una columna de Costo.
+  const hayCosto = columnas.some((c) => /costo|gasto|egreso/.test(normalizar(c.label)));
   for (const { rol, patron, tipo } of REGLAS) {
+    const rolEfectivo = rol === "precio" && hayCosto ? "precio_minorista" : rol;
     const candidata = columnas.find(
       (c) => !(c.key in asignados) && patron.test(normalizar(c.label)) && (!tipo || c.tipo === tipo)
     );
-    if (candidata) asignados[candidata.key] = rol;
+    if (candidata) asignados[candidata.key] = rolEfectivo;
   }
   return asignados;
 }
