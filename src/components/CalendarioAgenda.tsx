@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Columna } from "@/lib/excel-parser";
 import { liberaElHorario } from "@/lib/agenda";
 import { esRolProducto } from "@/lib/roles";
@@ -27,6 +27,7 @@ export default function CalendarioAgenda({
   columnas,
   registros,
   onElegirFecha,
+  onDiaElegido,
 }: {
   columnas: Columna[];
   registros: Registro[];
@@ -35,6 +36,10 @@ export default function CalendarioAgenda({
   // el formulario "Agregar un registro" que ya existe arriba, en vez de abrir
   // uno nuevo).
   onElegirFecha?: (fecha: string) => void;
+  // Si se pasa, el padre se entera de qué día está elegido (incluyendo el "hoy"
+  // inicial) -- lo usa VentanillaAtencion para filtrar el tablero de Estados a
+  // ese día en vez de mostrar siempre todo.
+  onDiaElegido?: (fecha: string | null) => void;
 }) {
   const cFecha = columnas.find((c) => c.rol === "fecha");
   const cEstado = columnas.find((c) => c.rol === "estado");
@@ -43,7 +48,14 @@ export default function CalendarioAgenda({
 
   const hoy = new Date();
   const [mes, setMes] = useState(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
-  const [diaElegido, setDiaElegido] = useState<string | null>(claveDia(hoy));
+  const [diaElegido, setDiaElegidoInterno] = useState<string | null>(claveDia(hoy));
+  function setDiaElegido(fecha: string | null) {
+    setDiaElegidoInterno(fecha);
+    onDiaElegido?.(fecha);
+  }
+  // Avisa al padre el "hoy" inicial apenas monta (si no, con onDiaElegido el
+  // padre se quedaría sin saber el día hasta el primer click).
+  useEffect(() => { onDiaElegido?.(diaElegido); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const porDia = useMemo(() => {
     const mapa = new Map<string, Registro[]>();

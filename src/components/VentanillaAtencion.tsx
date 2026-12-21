@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import DynamicForm from "@/components/DynamicForm";
+import CalendarioAgenda from "@/components/CalendarioAgenda";
 import { normalizarTelefonoPE } from "@/lib/seguimiento";
 import { tipoModulo, esRolProducto } from "@/lib/roles";
 import type { Columna } from "@/lib/excel-parser";
@@ -38,6 +39,13 @@ export default function VentanillaAtencion() {
   const [error, setError] = useState("");
   const [abierto, setAbierto] = useState<string | null>(null);
   const [cambiando, setCambiando] = useState<string | null>(null);
+  // Día elegido en el calendario (ver CalendarioAgenda) -- el tablero de abajo
+  // solo muestra lo de ESE día, no todo lo cargado. null = el módulo no tiene
+  // columna Fecha (ningún calendario, tablero sin filtrar, igual que antes).
+  const [diaElegido, setDiaElegido] = useState<string | null>(null);
+  // Fecha elegida con "+ Agregar aquí" -- mismo mecanismo que
+  // dashboard/[datasetId]/page.tsx, prellena el form "Registrar nuevo" de acá.
+  const [fechaPrellenada, setFechaPrellenada] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/datasets?tipo=atencion")
@@ -77,11 +85,14 @@ export default function VentanillaAtencion() {
       setOtras(body.otras ?? []);
       setRegistros(body.records ?? []);
       cargarOpciones(body.dataset.columnas);
+      setDiaElegido(null);
+      setFechaPrellenada(null);
       setCargando(false);
     })();
   }, [datasetId]);
 
   const cEstado = columnas.find((c) => c.rol === "estado" && (c.opcionesFijas?.length ?? 0) > 0);
+  const cFecha = columnas.find((c) => c.rol === "fecha" && c.tipo === "fecha");
   const cNombre = columnas.find((c) => c.rol === "cliente") ?? columnas.find((c) => esRolProducto(c.rol));
   const cTelefono = columnas.find((c) => c.rol === "telefono");
   // Un módulo de Ventas (con Estado) ya se registra desde la pestaña "Vender"
@@ -99,7 +110,20 @@ export default function VentanillaAtencion() {
   // ("Activa (0)" se quedaba en 0 porque el filtro de delivery excluía
   // cualquier venta que no fuera, de hecho, un pedido con reparto).
   const esDeliveryVentas = columnas.some((c) => c.rol === "direccion");
-  const registrosTablero = esModuloDeVentas && esDeliveryVentas ? registros.filter((r) => r.data._es_delivery === true) : registros;
+  const registrosPorDelivery = esModuloDeVentas && esDeliveryVentas ? registros.filter((r) => r.data._es_delivery === true) : registros;
+  // Si el módulo tiene Fecha y hay un día elegido en el calendario, el tablero
+  // de Estados solo muestra lo de ESE día (nota: solo mira entre los últimos
+  // LIMITE_RECIENTES registros cargados, mismo límite que ya tenía esta
+  // pantalla -- un día viejo con mucha actividad posterior puede quedar fuera).
+  const registrosTablero =
+    cFecha && diaElegido
+      ? registrosPorDelivery.filter((r) => {
+          const v = r.data[cFecha.key];
+          if (!v) return false;
+          const d = new Date(String(v));
+          return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === diaElegido;
+        })
+      : registrosPorDelivery;
 
   const etiquetasEnlace = Object.fromEntries(
     columnas
@@ -121,6 +145,7 @@ export default function VentanillaAtencion() {
     if (!res.ok) return body.error ?? "No se pudo registrar";
     setRegistros((rs) => [body.record, ...rs].slice(0, LIMITE_RECIENTES));
     cargarOpciones(columnas);
+    setFechaPrellenada(null);
     return null;
   }
 
@@ -185,10 +210,12 @@ export default function VentanillaAtencion() {
               <summary>Registrar nuevo</summary>
               <div className="plegable-cuerpo">
                 <DynamicForm
+                  key={fechaPrellenada ?? "sin-fecha"}
                   columnas={columnas}
                   opciones={opciones}
                   etiquetasEnlace={etiquetasEnlace}
                   precios={precios}
+                  inicial={fechaPrellenada && cFecha ? { [cFecha.key]: fechaPrellenada } : undefined}
                   onSubmit={agregar}
                   textoBoton="Registrar"
                 />
@@ -196,8 +223,24 @@ export default function VentanillaAtencion() {
             </details>
           )}
 
+          {cFecha && (
+            <div style={{ flex: "1 1 320px" }}>
+              <CalendarioAgenda
+                columnas={columnas}
+                registros={registros}
+                onDiaElegido={setDiaElegido}
+                onElegirFecha={!esModuloDeVentas ? (fecha) => setFechaPrellenada(fecha) : undefined}
+              />
+            </div>
+          )}
+
           {cEstado ? (
             <div style={{ flex: "2 1 420px" }}>
+              <p className="suave pequeno" style={{ margin: "0 0 10px" }}>
+                {diaElegido
+                  ? `Mostrando solo ${new Date(diaElegido + "T00:00:00").toLocaleDateString("es-PE", { day: "numeric", month: "long" })}.`
+                  : "Mostrando todo lo reciente."}
+              </p>
               {esModuloDeVentas && esDeliveryVentas && (
                 <p className="suave pequeno" style={{ margin: "0 0 10px" }}>
                   Solo se muestran acá las ventas pedidas por delivery. Mueve una tarjeta para actualizar su estado de entrega.
