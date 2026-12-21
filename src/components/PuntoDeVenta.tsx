@@ -118,6 +118,10 @@ export default function PuntoDeVenta() {
   // módulo: viaja como campo reservado "_comprobante_tipo" del registro, igual
   // que "sustento" o "_excluido_reportes" en otras partes del proyecto.
   const [tipoComprobante, setTipoComprobante] = useState<"nota_venta" | "boleta" | "factura">("nota_venta");
+  // "" = ahora mismo (comportamiento de siempre). Con un valor, permite dejar
+  // cargada una venta a futuro (reserva/pedido programado) sin tener que ir al
+  // formulario del módulo -- mismo campo Fecha que ya usa el calendario.
+  const [fechaVenta, setFechaVenta] = useState("");
   const [clienteDocNumero, setClienteDocNumero] = useState("");
   const [clienteDocNombre, setClienteDocNombre] = useState("");
   const [emitiendoComprobante, setEmitiendoComprobante] = useState(false);
@@ -215,6 +219,7 @@ export default function PuntoDeVenta() {
     setModoDividir(false);
     setLineasSeleccionadas(new Set());
     setTipoComprobante("nota_venta");
+    setFechaVenta("");
     setClienteDocNumero("");
     setClienteDocNombre("");
     setEsDelivery(false);
@@ -593,7 +598,7 @@ export default function PuntoDeVenta() {
       };
       if (cCliente) datos[cCliente.key] = cliente.trim() || "Cliente mostrador";
       if (cCantidad) datos[cCantidad.key] = linea.cantidad;
-      if (cFecha) datos[cFecha.key] = new Date().toISOString();
+      if (cFecha) datos[cFecha.key] = (fechaVenta ? new Date(fechaVenta) : new Date()).toISOString();
       if (cFechaVencimiento && linea.fechaVencimiento) datos[cFechaVencimiento.key] = linea.fechaVencimiento;
       if (descuentoMonto > 0) datos.sustento = `Descuento: ${descuentoSustento.trim()}`;
       if (linea.insumosOverride !== undefined) datos._insumos_override = linea.insumosOverride;
@@ -644,6 +649,7 @@ export default function PuntoDeVenta() {
       setDescuentoValor(0);
       setDescuentoSustento("");
       setModoDividir(false);
+      setFechaVenta("");
       // Mesa cobrada del todo: se cierra (se borra la fila -- el histórico
       // real de la venta ya quedó en Ventas, acá no hace falta guardarlo).
       const id = mesaIdPorNombre[mesaActual];
@@ -894,6 +900,25 @@ export default function PuntoDeVenta() {
               <label className="pequeno">Cliente</label>
               <input value={cliente} onChange={(e) => setCliente(e.target.value)} />
             </div>
+
+            {cFecha && (
+              <div className="campo" style={{ marginTop: 10 }}>
+                <label className="pequeno">
+                  Fecha {fechaVenta && "(venta programada)"}
+                </label>
+                <input
+                  type="datetime-local"
+                  value={fechaVenta}
+                  onChange={(e) => setFechaVenta(e.target.value)}
+                  placeholder="Ahora"
+                />
+                {fechaVenta && (
+                  <button type="button" className="btn btn-fantasma pequeno" style={{ marginTop: 4, padding: "2px 8px" }} onClick={() => setFechaVenta("")}>
+                    Usar la fecha y hora de ahora
+                  </button>
+                )}
+              </div>
+            )}
 
             <div className="campo" style={{ marginTop: 10, display: "flex", gap: 6, alignItems: "center" }}>
               <label className="pequeno">Comprobante</label>
