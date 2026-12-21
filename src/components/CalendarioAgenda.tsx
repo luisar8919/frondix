@@ -23,7 +23,19 @@ function claveDia(valor: unknown): string | null {
 // agrupa las filas por día (columna con rol "fecha") y, al tocar un día, lista
 // las citas de esa fecha ordenadas por hora. Ningún dato nuevo -- lee las
 // mismas filas que ya trae DynamicTable, solo las agrupa distinto.
-export default function CalendarioAgenda({ columnas, registros }: { columnas: Columna[]; registros: Registro[] }) {
+export default function CalendarioAgenda({
+  columnas,
+  registros,
+  onElegirFecha,
+}: {
+  columnas: Columna[];
+  registros: Registro[];
+  // Si se pasa, agrega un botón "+ Agregar aquí" en el día elegido -- el padre
+  // decide qué hacer con la fecha (ver dashboard/[datasetId]/page.tsx: prellena
+  // el formulario "Agregar un registro" que ya existe arriba, en vez de abrir
+  // uno nuevo).
+  onElegirFecha?: (fecha: string) => void;
+}) {
   const cFecha = columnas.find((c) => c.rol === "fecha");
   const cEstado = columnas.find((c) => c.rol === "estado");
   const cCliente = columnas.find((c) => c.rol === "cliente") ?? columnas.find((c) => c.key === "cliente");
@@ -111,9 +123,16 @@ export default function CalendarioAgenda({ columnas, registros }: { columnas: Co
 
         {diaElegido && (
           <div style={{ marginTop: 14 }}>
-            <strong className="pequeno">
-              {new Date(diaElegido + "T00:00:00").toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "long" })}
-            </strong>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <strong className="pequeno">
+                {new Date(diaElegido + "T00:00:00").toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "long" })}
+              </strong>
+              {onElegirFecha && (
+                <button type="button" className="btn btn-fantasma pequeno" style={{ padding: "4px 10px" }} onClick={() => onElegirFecha(diaElegido)}>
+                  + Agregar aquí
+                </button>
+              )}
+            </div>
             {citasDelDia.length === 0 && <p className="suave pequeno" style={{ marginTop: 6 }}>Sin citas este día.</p>}
             {citasDelDia.map((c) => {
               const estadoVal = cEstado ? String(c.data[cEstado.key] ?? "") : "";

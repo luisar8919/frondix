@@ -9,7 +9,6 @@ import KardexProducto from "@/components/KardexProducto";
 import FabricarProducto from "@/components/FabricarProducto";
 import CalendarioAgenda from "@/components/CalendarioAgenda";
 import AdjuntosRegistro from "@/components/AdjuntosRegistro";
-import { esAgenda } from "@/lib/agenda";
 import { rolRestringido } from "@/lib/permisos";
 import { enviarConfirmando } from "@/lib/confirmar";
 import type { Columna } from "@/lib/excel-parser";
@@ -57,6 +56,9 @@ export default function DatasetPage({
   const [activandoPrueba, setActivandoPrueba] = useState(false);
   const [busqueda, setBusqueda] = useState("");
   const [editando, setEditando] = useState<Registro | null>(null);
+  // Fecha elegida desde el Calendario ("+ Agregar aquí") -- prellena el mismo
+  // formulario "Agregar un registro" de más abajo, nunca abre uno aparte.
+  const [fechaPrellenada, setFechaPrellenada] = useState<string | null>(null);
   const [errorAccion, setErrorAccion] = useState("");
   // Para el botón "Deshacer" de la edición rápida por doble clic (ver guardarCelda):
   // guarda el valor de ANTES del último cambio, para poder volver a escribirlo.
@@ -291,6 +293,7 @@ export default function DatasetPage({
   const registrosFiltrados = filtrarRegistros(filtradas, busqueda);
   const colFiltro = dataset.columnas.find((c) => c.key === filtrarCol);
   const incompleta = total > registros.length;
+  const cFecha = dataset.columnas.find((c) => c.rol === "fecha" && c.tipo === "fecha");
   const tipo = tipoModulo(dataset.columnas.map((c) => c.rol), dataset.nombre);
 
   return (
@@ -332,17 +335,29 @@ export default function DatasetPage({
         <summary>Agregar un registro</summary>
         <div className="plegable-cuerpo">
           <DynamicForm
+            key={fechaPrellenada ?? "sin-fecha"}
             columnas={dataset.columnas}
             nombreModulo={dataset.nombre}
             opciones={opciones}
             etiquetasEnlace={etiquetasEnlace}
             precios={precios}
-            onSubmit={agregarRegistro}
+            inicial={fechaPrellenada && cFecha ? { [cFecha.key]: fechaPrellenada } : undefined}
+            onSubmit={async (valores) => {
+              const err = await agregarRegistro(valores);
+              if (!err) setFechaPrellenada(null);
+              return err;
+            }}
           />
         </div>
       </details>
 
-      {esAgenda(dataset.columnas) && <CalendarioAgenda columnas={dataset.columnas} registros={registros} />}
+      {cFecha && (
+        <CalendarioAgenda
+          columnas={dataset.columnas}
+          registros={registros}
+          onElegirFecha={(fecha) => setFechaPrellenada(fecha)}
+        />
+      )}
 
       {editando && (
         <div className="tarjeta" style={{ marginBottom: 20 }}>

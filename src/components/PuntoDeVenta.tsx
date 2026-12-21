@@ -291,6 +291,20 @@ export default function PuntoDeVenta() {
   // línea en el carrito (ver más abajo) solo si el módulo ya tiene esta
   // columna, nunca inventada.
   const cFechaVencimiento = useMemo(() => columnas.find((c) => c.rol === "fecha_vencimiento"), [columnas]);
+  // Entradas de HOY del mismo módulo de Ventas (ventas futuras/planificadas
+  // ya cargadas a mano desde su propio calendario -- ver CalendarioAgenda) --
+  // reusa /api/calendario (el mismo que usa la página /dashboard/calendario),
+  // no hace falta un endpoint nuevo.
+  const [agendaHoy, setAgendaHoy] = useState<{ hora: string | null; producto: string | null; cliente: string | null }[]>([]);
+  useEffect(() => {
+    if (!ventasDatasetId || !cFecha) { setAgendaHoy([]); return; }
+    const hoy = new Date();
+    const mes = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
+    fetch(`/api/calendario?datasetId=${ventasDatasetId}&mes=${mes}`)
+      .then((r) => r.json())
+      .then((body) => setAgendaHoy(body.dias?.[String(hoy.getDate())] ?? []))
+      .catch(() => setAgendaHoy([]));
+  }, [ventasDatasetId, cFecha]);
   // Mismo campo que arma el tablero de "Pedidos y estados" (VentanillaAtencion) --
   // una venta con delivery nace ahí mismo, nunca "sin estado": arranca en el
   // primer paso real (Pendiente) en vez de quedar afuera de las 4 columnas.
@@ -694,6 +708,20 @@ export default function PuntoDeVenta() {
           </label>
         </div>
       </div>
+
+      {cFecha && agendaHoy.length > 0 && (
+        <details className="tarjeta plegable no-imprimir" style={{ marginBottom: 14 }} open>
+          <summary>📅 Hoy ({agendaHoy.length})</summary>
+          <div className="plegable-cuerpo" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {agendaHoy.map((e, i) => (
+              <div key={i} style={{ display: "flex", gap: 10, alignItems: "baseline" }}>
+                {e.hora && <span style={{ fontWeight: 700, minWidth: 48 }}>{e.hora}</span>}
+                <span>{e.producto ?? "(sin producto)"}{e.cliente && <span className="suave"> — {e.cliente}</span>}</span>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
 
       {/* Lo que casi no cambia en el día (si se usan mesas y cómo llamarlas)
           vivía mezclado con lo operativo de arriba -- ahora es un plegable
