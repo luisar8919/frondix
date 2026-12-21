@@ -709,16 +709,22 @@ export default function PuntoDeVenta() {
         </div>
       </div>
 
-      {cFecha && agendaHoy.length > 0 && (
-        <details className="tarjeta plegable no-imprimir" style={{ marginBottom: 14 }} open>
+      {cFecha && (
+        <details className="tarjeta plegable no-imprimir" style={{ marginBottom: 14 }} open={agendaHoy.length > 0}>
           <summary>📅 Hoy ({agendaHoy.length})</summary>
           <div className="plegable-cuerpo" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            {agendaHoy.map((e, i) => (
-              <div key={i} style={{ display: "flex", gap: 10, alignItems: "baseline" }}>
-                {e.hora && <span style={{ fontWeight: 700, minWidth: 48 }}>{e.hora}</span>}
-                <span>{e.producto ?? "(sin producto)"}{e.cliente && <span className="suave"> — {e.cliente}</span>}</span>
-              </div>
-            ))}
+            {agendaHoy.length === 0 ? (
+              <p className="suave pequeno" style={{ margin: 0 }}>
+                Nada agendado para hoy. <a href={`/dashboard/${ventasDatasetId}`}>Agenda algo desde el calendario de este módulo</a>.
+              </p>
+            ) : (
+              agendaHoy.map((e, i) => (
+                <div key={i} style={{ display: "flex", gap: 10, alignItems: "baseline" }}>
+                  {e.hora && <span style={{ fontWeight: 700, minWidth: 48 }}>{e.hora}</span>}
+                  <span>{e.producto ?? "(sin producto)"}{e.cliente && <span className="suave"> — {e.cliente}</span>}</span>
+                </div>
+              ))
+            )}
           </div>
         </details>
       )}
