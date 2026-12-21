@@ -110,20 +110,23 @@ export default function VentanillaAtencion() {
   // ("Activa (0)" se quedaba en 0 porque el filtro de delivery excluía
   // cualquier venta que no fuera, de hecho, un pedido con reparto).
   const esDeliveryVentas = columnas.some((c) => c.rol === "direccion");
-  const registrosPorDelivery = esModuloDeVentas && esDeliveryVentas ? registros.filter((r) => r.data._es_delivery === true) : registros;
   // Si el módulo tiene Fecha y hay un día elegido en el calendario, el tablero
-  // de Estados solo muestra lo de ESE día (nota: solo mira entre los últimos
+  // de Estados muestra TODO lo de ese día (venta programada o no, delivery o
+  // no) -- elegir un día a propósito YA es el filtro, el de delivery (pensado
+  // para no ensuciar la lista general con ventas de mostrador que no
+  // necesitan seguimiento) deja de aplicar. Nota: solo mira entre los últimos
   // LIMITE_RECIENTES registros cargados, mismo límite que ya tenía esta
-  // pantalla -- un día viejo con mucha actividad posterior puede quedar fuera).
+  // pantalla -- un día viejo con mucha actividad posterior puede quedar fuera.
+  const registrosDelDia = cFecha && diaElegido
+    ? registros.filter((r) => {
+        const v = r.data[cFecha.key];
+        if (!v) return false;
+        const d = new Date(String(v));
+        return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === diaElegido;
+      })
+    : null;
   const registrosTablero =
-    cFecha && diaElegido
-      ? registrosPorDelivery.filter((r) => {
-          const v = r.data[cFecha.key];
-          if (!v) return false;
-          const d = new Date(String(v));
-          return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === diaElegido;
-        })
-      : registrosPorDelivery;
+    registrosDelDia ?? (esModuloDeVentas && esDeliveryVentas ? registros.filter((r) => r.data._es_delivery === true) : registros);
 
   const etiquetasEnlace = Object.fromEntries(
     columnas
@@ -241,12 +244,12 @@ export default function VentanillaAtencion() {
                   ? `Mostrando solo ${new Date(diaElegido + "T00:00:00").toLocaleDateString("es-PE", { day: "numeric", month: "long" })}.`
                   : "Mostrando todo lo reciente."}
               </p>
-              {esModuloDeVentas && esDeliveryVentas && (
+              {esModuloDeVentas && esDeliveryVentas && !diaElegido && (
                 <p className="suave pequeno" style={{ margin: "0 0 10px" }}>
                   Solo se muestran acá las ventas pedidas por delivery. Mueve una tarjeta para actualizar su estado de entrega.
                 </p>
               )}
-              {esModuloDeVentas && !esDeliveryVentas && (
+              {(!esModuloDeVentas || !esDeliveryVentas || diaElegido) && (
                 <p className="suave pequeno" style={{ margin: "0 0 10px" }}>
                   Mueve una tarjeta para actualizar su estado.
                 </p>
