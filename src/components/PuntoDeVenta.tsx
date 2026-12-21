@@ -30,6 +30,15 @@ interface LineaCarrito {
 
 interface PreciosProducto { general?: number; mayorista?: number; minorista?: number }
 
+// Formato que entiende <input type="datetime-local">: "YYYY-MM-DDTHH:mm" en
+// hora LOCAL (no UTC -- por eso el ajuste con getTimezoneOffset, si no un
+// `new Date().toISOString()` crudo corre la hora según el huso del navegador).
+function ahoraLocal(): string {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+}
+
 // Sin mesas activado: todo va a esta única "mesa" invisible -- el POS se
 // comporta exactamente igual que antes (un carrito, un cliente). Con mesas
 // activado, cada una tiene su propio carrito/cliente, para un mozo que toma
@@ -118,10 +127,10 @@ export default function PuntoDeVenta() {
   // módulo: viaja como campo reservado "_comprobante_tipo" del registro, igual
   // que "sustento" o "_excluido_reportes" en otras partes del proyecto.
   const [tipoComprobante, setTipoComprobante] = useState<"nota_venta" | "boleta" | "factura">("nota_venta");
-  // "" = ahora mismo (comportamiento de siempre). Con un valor, permite dejar
-  // cargada una venta a futuro (reserva/pedido programado) sin tener que ir al
-  // formulario del módulo -- mismo campo Fecha que ya usa el calendario.
-  const [fechaVenta, setFechaVenta] = useState("");
+  // Arranca en "ahora" (editable) -- permite dejar cargada una venta a futuro
+  // (reserva/pedido programado) sin tener que ir al formulario del módulo,
+  // mismo campo Fecha que ya usa el calendario.
+  const [fechaVenta, setFechaVenta] = useState(ahoraLocal);
   const [clienteDocNumero, setClienteDocNumero] = useState("");
   const [clienteDocNombre, setClienteDocNombre] = useState("");
   const [emitiendoComprobante, setEmitiendoComprobante] = useState(false);
@@ -219,7 +228,7 @@ export default function PuntoDeVenta() {
     setModoDividir(false);
     setLineasSeleccionadas(new Set());
     setTipoComprobante("nota_venta");
-    setFechaVenta("");
+    setFechaVenta(ahoraLocal());
     setClienteDocNumero("");
     setClienteDocNombre("");
     setEsDelivery(false);
@@ -649,7 +658,7 @@ export default function PuntoDeVenta() {
       setDescuentoValor(0);
       setDescuentoSustento("");
       setModoDividir(false);
-      setFechaVenta("");
+      setFechaVenta(ahoraLocal());
       // Mesa cobrada del todo: se cierra (se borra la fila -- el histórico
       // real de la venta ya quedó en Ventas, acá no hace falta guardarlo).
       const id = mesaIdPorNombre[mesaActual];
@@ -903,20 +912,15 @@ export default function PuntoDeVenta() {
 
             {cFecha && (
               <div className="campo" style={{ marginTop: 10 }}>
-                <label className="pequeno">
-                  Fecha {fechaVenta && "(venta programada)"}
-                </label>
+                <label className="pequeno">Fecha</label>
                 <input
                   type="datetime-local"
                   value={fechaVenta}
                   onChange={(e) => setFechaVenta(e.target.value)}
-                  placeholder="Ahora"
                 />
-                {fechaVenta && (
-                  <button type="button" className="btn btn-fantasma pequeno" style={{ marginTop: 4, padding: "2px 8px" }} onClick={() => setFechaVenta("")}>
-                    Usar la fecha y hora de ahora
-                  </button>
-                )}
+                <button type="button" className="btn btn-fantasma pequeno" style={{ marginTop: 4, padding: "2px 8px" }} onClick={() => setFechaVenta(ahoraLocal())}>
+                  Usar la fecha y hora de ahora
+                </button>
               </div>
             )}
 
