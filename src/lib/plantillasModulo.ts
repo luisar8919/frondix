@@ -276,6 +276,10 @@ export function plantillaReservas(): Columna[] {
     { key: "hora", label: "Hora", tipo: "texto", rol: null, sospechosa: false },
     { key: "cliente", label: "Cliente", tipo: "texto", rol: null, sospechosa: false },
     { key: "telefono", label: "Teléfono", tipo: "texto", rol: "telefono", sospechosa: false },
+    // Opcional de cara al cliente (puede quedar vacía), pero necesaria para el
+    // recordatorio automático de la cita de mañana -- ver
+    // api/cron/recordatorio-citas, que exige esta misma columna (rol "correo").
+    { key: "correo", label: "Correo", tipo: "texto", rol: "correo", sospechosa: false },
     { key: "servicio", label: "Servicio", tipo: "texto", rol: "producto", sospechosa: false },
     { key: "estado", label: "Estado", tipo: "texto", rol: "estado", sospechosa: false, opcionesFijas: ["Confirmada", "Atendida", "Cancelada", "No asistió"] },
   ];
