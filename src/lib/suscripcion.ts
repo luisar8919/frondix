@@ -1,5 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+// Única fuente de verdad del precio real (en céntimos, lo que de verdad cobra
+// Culqi) -- compartida entre el checkout (cliente, solo para mostrarlo) y
+// /api/billing/checkout (servidor, que es quien de verdad decide cuánto
+// cobrar). Antes el servidor confiaba en el `montoCentimos` que mandaba el
+// propio navegador para el cargo por Yape -- cualquiera podía mandar un monto
+// menor y pagar de menos. El pago con tarjeta ya estaba bien (usa un planId
+// fijo de Culqi, nunca un monto del cliente).
+export type Ciclo = "mensual" | "anual";
+export const MONTO_CENTIMOS_POR_CICLO: Record<Ciclo, number> = { mensual: 50 * 100, anual: 500 * 100 };
+
 // Gratis: tablas y filas ilimitadas, un solo usuario, sin WhatsApp.
 // Pago: lo que agregamos aquí — invitar gente y mandar WhatsApp.
 //

@@ -4,7 +4,7 @@ import Script from "next/script";
 import { useEffect, useRef, useState } from "react";
 import { crearClienteBrowser } from "@/lib/supabase/client";
 import { empresaDelUsuario } from "@/lib/sesion";
-import { tieneSuscripcionActiva } from "@/lib/suscripcion";
+import { tieneSuscripcionActiva, MONTO_CENTIMOS_POR_CICLO, type Ciclo } from "@/lib/suscripcion";
 
 declare global {
   interface Window {
@@ -19,10 +19,7 @@ const PAYPAL_PLAN_ID_MENSUAL = process.env.NEXT_PUBLIC_PAYPAL_PLAN_ID;
 const PAYPAL_PLAN_ID_ANUAL = process.env.NEXT_PUBLIC_PAYPAL_PLAN_ID_ANUAL;
 const CULQI_PUBLIC_KEY = process.env.NEXT_PUBLIC_CULQI_PUBLIC_KEY;
 
-type Ciclo = "mensual" | "anual";
 const PRECIO_POR_CICLO: Record<Ciclo, string> = { mensual: "S/ 50 /mes", anual: "S/ 500 /año (2 meses gratis)" };
-// Centimos reales que cobra Culqi -- mismo monto que ya muestra PRECIO_POR_CICLO.
-const MONTO_CENTIMOS_POR_CICLO: Record<Ciclo, number> = { mensual: 50 * 100, anual: 500 * 100 };
 
 export default function BillingPage() {
   const [mensaje, setMensaje] = useState<string | null>(null);

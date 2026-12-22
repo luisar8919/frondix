@@ -2,16 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { crearClienteServidor } from "@/lib/supabase/server";
 import { crearClienteAdmin } from "@/lib/supabase/admin";
 import { crearSuscripcionConTarjeta, crearCargoYape } from "@/lib/culqi";
+import { MONTO_CENTIMOS_POR_CICLO } from "@/lib/suscripcion";
 
 export async function POST(req: NextRequest) {
   const supabase = await crearClienteServidor();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user || !user.email) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
 
-  const { empresaId, metodo, token, montoCentimos, ciclo } = await req.json();
+  const { empresaId, metodo, token, ciclo } = await req.json();
   if (!empresaId || !token || !["tarjeta", "yape"].includes(metodo)) {
     return NextResponse.json({ error: "Faltan datos: empresaId, metodo (tarjeta|yape), token" }, { status: 400 });
   }
+  // El monto NUNCA sale de lo que mande el navegador -- siempre de esta tabla
+  // fija, para que nadie pueda mandar un monto menor y pagar de menos.
+  const montoCentimos = MONTO_CENTIMOS_POR_CICLO[ciclo === "anual" ? "anual" : "mensual"];
 
   // La tabla suscripciones no tiene policy de insert/update para el usuario (solo
   // el servidor la escribe, ver schema.sql) — el cliente de sesión no puede
@@ -36,7 +40,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Yape: cargo único de este mes; no queda suscripción recurrente automática.
-    await crearCargoYape(user.email, token, montoCentimos ?? 50 * 100);
+    await crearCargoYape(user.email, token, montoCentimos);
     const { error } = await admin.from("suscripciones").upsert({
       empresa_id: empresaId,
       estado: "activa",
