@@ -1,0 +1,22 @@
+name: Recordatorio de citas de mañana
+
+# Revisa todos los módulos de Reservas/citas (Fecha+Hora+Estado) con columna de
+# Correo y manda un recordatorio por correo de las citas de mañana que no estén
+# canceladas. Ver /api/cron/recordatorio-citas.
+on:
+  schedule:
+    - cron: "0 13 * * *" # 8am hora de Lima (UTC-5)
+  workflow_dispatch: {}
+
+jobs:
+  avisar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Llamar al cron de recordatorio de citas
+        run: |
+          curl -s -o /dev/null -w "HTTP %{http_code}\n" --fail \
+            --retry 2 --retry-delay 20 --retry-all-errors \
+            "https://www.frondix.com/api/cron/recordatorio-citas" \
+            -H "x-cron-secret: $CRON_SECRET"
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
