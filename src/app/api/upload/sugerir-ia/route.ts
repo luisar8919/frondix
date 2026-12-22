@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { crearClienteServidor } from "@/lib/supabase/server";
 import { crearClienteAdmin } from "@/lib/supabase/admin";
-import { agruparHojas } from "@/lib/excel-parser";
+import { agruparHojas, validarArchivoExcel } from "@/lib/excel-parser";
 import { sugerirEstructuraConIA } from "@/lib/sugerencia-ia";
 import { tieneSuscripcionActiva } from "@/lib/suscripcion";
 
@@ -28,6 +28,8 @@ export async function POST(request: NextRequest) {
   if (!(archivo instanceof File) || Number.isNaN(grupoIndex) || typeof empresaId !== "string") {
     return NextResponse.json({ error: "Faltan datos: archivo, grupoIndex o empresaId" }, { status: 400 });
   }
+  const errorArchivo = validarArchivoExcel(archivo);
+  if (errorArchivo) return NextResponse.json({ error: errorArchivo }, { status: 400 });
 
   if (!(await tieneSuscripcionActiva(supabase, empresaId))) {
     return NextResponse.json(

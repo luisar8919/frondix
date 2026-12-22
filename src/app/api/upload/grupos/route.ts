@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { agruparHojas } from "@/lib/excel-parser";
+import { agruparHojas, validarArchivoExcel } from "@/lib/excel-parser";
 import { estructuraConfusa } from "@/lib/roles";
 
 // Vista previa del asistente de importación: agrupa las hojas pero NO crea nada.
@@ -10,6 +10,8 @@ export async function POST(request: NextRequest) {
   if (!(archivo instanceof File)) {
     return NextResponse.json({ error: "Falta el archivo" }, { status: 400 });
   }
+  const errorArchivo = validarArchivoExcel(archivo);
+  if (errorArchivo) return NextResponse.json({ error: errorArchivo }, { status: 400 });
 
   let grupos, hojasOmitidas;
   try {

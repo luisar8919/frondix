@@ -1,6 +1,33 @@
 import * as XLSX from "xlsx";
 import { sugerirRoles, tipoModulo, type RolColumna } from "./roles.ts";
 
+// Límite de tamaño del Excel subido -- sin esto, alguien podía mandar un
+// archivo gigante (o un ZIP-bomb disfrazado de .xlsx, que por dentro un
+// .xlsx/.xlsm es un ZIP) y gastar memoria/CPU del servidor antes de que
+// SheetJS termine de leerlo. 15 MB alcanza de sobra para cualquier Excel real
+// de datos de negocio (miles de filas de texto/números).
+export const LIMITE_BYTES_EXCEL = 15 * 1024 * 1024;
+// Mismos formatos que ya anuncia la pantalla de subida (accept=".xlsx,.xls,.csv").
+// Deliberadamente NO se acepta .xlsm (Excel con macros) -- nunca lo pidió el
+// propio formulario y es justo el formato pensado para llevar macros, así que
+// no hay ninguna razón real para dejarlo pasar.
+const EXTENSIONES_EXCEL = [".xlsx", ".xls", ".csv"];
+
+// Valida tamaño y extensión ANTES de leer el archivo -- no reemplaza el
+// try/catch de agruparHojas/parsearExcel (eso sigue cubriendo un archivo con
+// la extensión correcta pero corrupto por dentro), es una primera barrera
+// barata contra archivos obviamente mal intencionados o fuera de tamaño.
+export function validarArchivoExcel(archivo: File): string | null {
+  if (archivo.size > LIMITE_BYTES_EXCEL) {
+    return `El archivo pesa demasiado (máx. ${LIMITE_BYTES_EXCEL / (1024 * 1024)} MB).`;
+  }
+  const nombre = archivo.name.toLowerCase();
+  if (!EXTENSIONES_EXCEL.some((ext) => nombre.endsWith(ext))) {
+    return "El archivo debe ser un Excel (.xlsx, .xls) o CSV.";
+  }
+  return null;
+}
+
 export type TipoColumna = "texto" | "numero" | "fecha";
 
 export interface Columna {

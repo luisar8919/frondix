@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { crearClienteServidor } from "@/lib/supabase/server";
-import { agruparHojas, type Columna, type GrupoHojas } from "@/lib/excel-parser";
+import { agruparHojas, validarArchivoExcel, type Columna, type GrupoHojas } from "@/lib/excel-parser";
 import { insertarRegistros, deshacerTabla, MAX_FILAS_IMPORTACION } from "@/lib/insertar";
 import { limiteModulos } from "@/lib/limites";
 import { tipoModulo, validarCamposRegistro, esRolProducto } from "@/lib/roles";
@@ -539,6 +539,8 @@ export async function POST(request: NextRequest) {
   if (!(archivo instanceof File) || typeof empresaId !== "string") {
     return NextResponse.json({ error: "Faltan datos: archivo o empresaId" }, { status: 400 });
   }
+  const errorArchivo = validarArchivoExcel(archivo);
+  if (errorArchivo) return NextResponse.json({ error: errorArchivo }, { status: 400 });
 
   // Subir/crear módulos es tarea de dueño/admin/miembro -- un vendedor no
   // puede crear ni reestructurar módulos, solo registrar ventas.
