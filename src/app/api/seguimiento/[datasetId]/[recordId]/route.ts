@@ -28,6 +28,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ datasetI
 
   const { data: empresa } = await admin.from("empresas").select("nombre").eq("id", dataset.empresa_id).single();
   const cFecha = columnas.find((c) => c.rol === "fecha" && c.tipo === "fecha");
+  // Columna "hora" (texto, mismo criterio que esAgenda en lib/agenda.ts): cuando
+  // existe, la Fecha de este módulo es SOLO fecha (sin hora real, ver
+  // DynamicForm.tsx que la normaliza a medianoche UTC) y la hora de verdad vive
+  // acá aparte -- se devuelve como campo propio para que la página la muestre
+  // literal, en vez de combinarla con Fecha en un datetime inventado.
+  const cHora = columnas.find((c) => c.key === "hora" && c.tipo === "texto");
   const cServicio = columnas.find((c) => esRolProducto(c.rol));
   const data = record.data as Record<string, unknown>;
 
@@ -35,6 +41,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ datasetI
     empresaNombre: empresa?.nombre ?? "tu negocio",
     estado: String(data[cEstado.key] ?? ""),
     fecha: cFecha ? (data[cFecha.key] ?? null) : null,
+    horaSeparada: !!cHora,
+    hora: cHora ? (data[cHora.key] ?? null) : null,
     servicio: cServicio ? (data[cServicio.key] ?? null) : null,
   });
 }

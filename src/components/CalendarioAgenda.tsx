@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Columna } from "@/lib/excel-parser";
 import { liberaElHorario } from "@/lib/agenda";
 import { esRolProducto } from "@/lib/roles";
+import { diaLocalLima } from "@/lib/seguimiento";
 
 interface Registro {
   id: string;
@@ -12,11 +13,19 @@ interface Registro {
 
 const DIAS_SEMANA = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 
-function claveDia(valor: unknown): string | null {
+// `esFechaPura`: true para módulos con columna "hora" aparte (ej. Reservas) --
+// ahí la columna Fecha SIEMPRE se guarda a medianoche UTC exacta
+// (DynamicForm.tsx la normaliza así), así que su día real es el que ya trae
+// el string en UTC, sin convertir a ningún huso (convertir "medianoche UTC"
+// a hora de Lima la haría retroceder al día anterior, un bug tan real como
+// el que se corrige acá). false para módulos sin esa columna (ej. Ventas con
+// la Fecha del Punto de Venta, que SÍ lleva una hora real y SÍ necesita
+// convertirse a hora de Lima para saber a qué día pertenece de verdad.
+function claveDia(valor: unknown, esFechaPura: boolean): string | null {
   if (!valor) return null;
   const d = new Date(String(valor));
   if (isNaN(d.getTime())) return null;
-  return d.toISOString().slice(0, 10);
+  return esFechaPura ? d.toISOString().slice(0, 10) : diaLocalLima(d);
 }
 
 // Calendario mensual para módulos "de agenda" (ver esAgenda en lib/agenda.ts):
@@ -45,10 +54,15 @@ export default function CalendarioAgenda({
   const cEstado = columnas.find((c) => c.rol === "estado");
   const cCliente = columnas.find((c) => c.rol === "cliente") ?? columnas.find((c) => c.key === "cliente");
   const cServicio = columnas.find((c) => esRolProducto(c.rol));
+  // Mismo criterio que esAgenda (lib/agenda.ts) y el endpoint de seguimiento:
+  // una columna "hora" aparte es la señal de que Fecha es fecha pura.
+  const esFechaPura = columnas.some((c) => c.key === "hora" && c.tipo === "texto");
 
   const hoy = new Date();
   const [mes, setMes] = useState(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
-  const [diaElegido, setDiaElegidoInterno] = useState<string | null>(claveDia(hoy));
+  // "hoy" siempre es un instante real (nunca una fecha-pura guardada), así que
+  // siempre se convierte a hora de Lima, sin importar `esFechaPura` del módulo.
+  const [diaElegido, setDiaElegidoInterno] = useState<string | null>(claveDia(hoy, false));
   function setDiaElegido(fecha: string | null) {
     setDiaElegidoInterno(fecha);
     onDiaElegido?.(fecha);
@@ -61,7 +75,7 @@ export default function CalendarioAgenda({
     const mapa = new Map<string, Registro[]>();
     if (!cFecha) return mapa;
     for (const r of registros) {
-      const clave = claveDia(r.data[cFecha.key]);
+      const clave = claveDia(r.data[cFecha.key], esFechaPura);
       if (!clave) continue;
       if (!mapa.has(clave)) mapa.set(clave, []);
       mapa.get(clave)!.push(r);
@@ -70,7 +84,7 @@ export default function CalendarioAgenda({
       lista.sort((a, b) => String(a.data.hora ?? "").localeCompare(String(b.data.hora ?? "")));
     }
     return mapa;
-  }, [registros, cFecha]);
+  }, [registros, cFecha, esFechaPura]);
 
   if (!cFecha) return null;
 
@@ -82,7 +96,7 @@ export default function CalendarioAgenda({
   }
 
   const citasDelDia = diaElegido ? (porDia.get(diaElegido) ?? []) : [];
-  const claveHoy = claveDia(hoy);
+  const claveHoy = claveDia(hoy, false);
 
   return (
     <details className="tarjeta plegable" open>

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import DynamicForm from "@/components/DynamicForm";
 import CalendarioAgenda from "@/components/CalendarioAgenda";
-import { normalizarTelefonoPE } from "@/lib/seguimiento";
+import { normalizarTelefonoPE, diaLocalLima } from "@/lib/seguimiento";
 import { tipoModulo, esRolProducto } from "@/lib/roles";
 import type { Columna } from "@/lib/excel-parser";
 import type { DatasetResumen } from "@/lib/enlaces";
@@ -93,6 +93,11 @@ export default function VentanillaAtencion() {
 
   const cEstado = columnas.find((c) => c.rol === "estado" && (c.opcionesFijas?.length ?? 0) > 0);
   const cFecha = columnas.find((c) => c.rol === "fecha" && c.tipo === "fecha");
+  // Mismo criterio que CalendarioAgenda.tsx: con columna "hora" aparte, Fecha
+  // es fecha pura (siempre medianoche UTC exacta) y su día no se convierte de
+  // huso horario -- sin esa columna (ej. Ventas con la Fecha real del Punto de
+  // Venta), sí se convierte a hora de Lima.
+  const esFechaPura = columnas.some((c) => c.key === "hora" && c.tipo === "texto");
   const cNombre = columnas.find((c) => c.rol === "cliente") ?? columnas.find((c) => esRolProducto(c.rol));
   const cTelefono = columnas.find((c) => c.rol === "telefono");
   // Un módulo de Ventas (con Estado) ya se registra desde la pestaña "Vender"
@@ -122,7 +127,8 @@ export default function VentanillaAtencion() {
         const v = r.data[cFecha.key];
         if (!v) return false;
         const d = new Date(String(v));
-        return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === diaElegido;
+        if (isNaN(d.getTime())) return false;
+        return (esFechaPura ? d.toISOString().slice(0, 10) : diaLocalLima(d)) === diaElegido;
       })
     : null;
   const registrosTablero =

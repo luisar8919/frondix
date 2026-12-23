@@ -22,6 +22,19 @@ function hoyLima(ahora: Date): number {
   return Date.UTC(l.getUTCFullYear(), l.getUTCMonth(), l.getUTCDate());
 }
 
+// Día calendario ("2026-12-23") de un instante, en hora de Lima -- NUNCA
+// `fecha.toISOString().slice(0,10)`, que da el día en UTC: de 19:00 a 23:59
+// hora de Lima ya es el día siguiente en UTC (Perú es UTC-5 todo el año), así
+// que esa forma archiva mal cualquier fecha-con-hora real (ej. la Fecha del
+// Punto de Venta) creada de noche.
+export function diaLocalLima(fecha: Date): string {
+  const l = new Date(fecha.getTime() + OFFSET_LIMA_MS);
+  const y = l.getUTCFullYear();
+  const m = String(l.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(l.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 // Días enteros entre una fecha y hoy (hora de Lima). Negativo si la fecha es futura.
 export function diasDesde(iso: unknown, ahora: Date): number | null {
   const t = fechaUTC(iso);

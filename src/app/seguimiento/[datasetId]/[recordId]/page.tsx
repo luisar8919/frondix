@@ -6,7 +6,19 @@ interface Seguimiento {
   empresaNombre: string;
   estado: string;
   fecha: string | null;
+  horaSeparada: boolean;
+  hora: string | null;
   servicio: string | null;
+}
+
+// Formatea Fecha como SOLO fecha, leyendo el día en UTC (no en la zona del
+// navegador) -- la Fecha de un módulo con Hora aparte se guarda siempre a
+// medianoche UTC exacta (ver DynamicForm.tsx), así que convertirla a hora
+// local mostraría el día anterior en cualquier huso detrás de UTC (Lima
+// incluida). Mismo criterio que el fix de diaLocalLima, pero acá al revés:
+// en vez de convertir a Lima, se lee el día tal cual quedó guardado.
+function formatearSoloFecha(iso: string): string {
+  return new Date(iso).toLocaleDateString("es-PE", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
 
 // Página pública de solo lectura -- sin sesión, para compartir el link con
@@ -36,7 +48,13 @@ export default function SeguimientoPublico({ params }: { params: Promise<{ datas
           <p className="suave" style={{ marginBottom: 4 }}>{datos.empresaNombre}</p>
           <h1 style={{ marginTop: 0 }}>{datos.estado}</h1>
           {datos.servicio && <p className="suave">{datos.servicio}</p>}
-          {datos.fecha && <p className="suave pequeno">{new Date(datos.fecha).toLocaleString("es-PE")}</p>}
+          {datos.fecha && (
+            <p className="suave pequeno">
+              {datos.horaSeparada
+                ? `${formatearSoloFecha(datos.fecha)}${datos.hora ? ` a las ${datos.hora}` : ""}`
+                : new Date(datos.fecha).toLocaleString("es-PE")}
+            </p>
+          )}
         </>
       )}
     </div>
