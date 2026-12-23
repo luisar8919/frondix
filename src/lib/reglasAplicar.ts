@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Columna } from "./excel-parser.ts";
-import { ajustarStockDesdeRegistro, revertirStockDesdeRegistro, parsearReceta } from "./stock.ts";
+import { ajustarStockDesdeRegistro, revertirStockDesdeRegistro, parsearReceta, esStock } from "./stock.ts";
 import { claveValida } from "./enlaces.ts";
 import { esRolProducto } from "./roles.ts";
 import { normalizarTexto } from "./seguimiento.ts";
@@ -103,8 +103,22 @@ async function fijarCampoEnlazado(
 }
 
 // `signo` 1 = se vendió (resta insumos), -1 = se revierte una venta (repone).
+//
+// El Producto puede estar enlazado DIRECTO a un Stock real (los insumos se
+// descuentan ahí mismo, por nombre) o a un catálogo de Menú/Servicios (que
+// nunca tiene columna "cantidad" propia, ver esMenu/esServicios en stock.ts)
+// -- en ese 2do caso hay que buscar el Stock real de la empresa, mismo
+// criterio que ya usa dispatchDescontarInsumosMenu (stock.ts) para
+// "Ajustar Stock automáticamente". Bug real encontrado el 2026-12-23: antes
+// esta función siempre escribía en `cProducto.enlace.datasetId` tal cual,
+// así que un módulo con el enlace automático (Delivery/Órdenes de servicio/
+// Obras con columna Estado, ver enlazarStockAutomatico) escribía los
+// insumos por nombre DENTRO del catálogo de Menú -- que nunca tiene una fila
+// con ese nombre, así que `crearSiNoExiste:false` lo descartaba en silencio
+// y la automatización quedaba "Activa" sin hacer nada.
 async function dispatchDescontarInsumos(
   supabase: SupabaseClient,
+  empresaId: string,
   columnas: Columna[],
   accion: Extract<Accion, { tipo: "descontar_insumos" }>,
   datos: Record<string, unknown>,
@@ -115,8 +129,21 @@ async function dispatchDescontarInsumos(
   const cCantidad = columnas.find((c) => c.rol === "cantidad");
   const cantidadCruda = cCantidad ? Number(datos[cCantidad.key]) : NaN;
   const multiplicador = Number.isFinite(cantidadCruda) && cantidadCruda > 0 ? cantidadCruda : 1;
+
+  let stockDatasetId = cProducto.enlace.datasetId;
+  let claveMatchInsumo = cProducto.enlace.columnaKey;
+  const { data: destino } = await supabase.from("datasets").select("columnas").eq("id", cProducto.enlace.datasetId).eq("empresa_id", empresaId).single();
+  if (!destino || !(destino.columnas as Columna[]).some((c) => c.key === "cantidad")) {
+    const { data: todos } = await supabase.from("datasets").select("id, columnas").eq("empresa_id", empresaId);
+    const stockReal = (todos ?? []).find((d) => esStock(d.columnas as Columna[]));
+    const cProductoStock = stockReal ? (stockReal.columnas as Columna[]).find((c) => c.rol === "producto") : undefined;
+    if (!stockReal || !cProductoStock) return;
+    stockDatasetId = stockReal.id;
+    claveMatchInsumo = cProductoStock.key;
+  }
+
   for (const insumo of parsearReceta(accion.receta)) {
-    await sumarCampoEnlazado(supabase, cProducto.enlace.datasetId, cProducto.enlace.columnaKey, insumo.nombre, "cantidad", -signo * insumo.cantidad * multiplicador, false);
+    await sumarCampoEnlazado(supabase, stockDatasetId, claveMatchInsumo, insumo.nombre, "cantidad", -signo * insumo.cantidad * multiplicador, false);
   }
 }
 
@@ -233,10 +260,10 @@ export async function aplicarReglasDesdeRegistro(
     if (regla.accion.tipo === "descontar_insumos") {
       try {
         if (datosNuevos && !datosViejos) {
-          if (condicionCumple(regla.condicion, datosNuevos)) await dispatchDescontarInsumos(supabase, columnas, regla.accion, datosNuevos, 1);
+          if (condicionCumple(regla.condicion, datosNuevos)) await dispatchDescontarInsumos(supabase, empresaId, columnas, regla.accion, datosNuevos, 1);
         } else if (datosViejos) {
-          if (condicionCumple(regla.condicion, datosViejos)) await dispatchDescontarInsumos(supabase, columnas, regla.accion, datosViejos, -1);
-          if (datosNuevos && condicionCumple(regla.condicion, datosNuevos)) await dispatchDescontarInsumos(supabase, columnas, regla.accion, datosNuevos, 1);
+          if (condicionCumple(regla.condicion, datosViejos)) await dispatchDescontarInsumos(supabase, empresaId, columnas, regla.accion, datosViejos, -1);
+          if (datosNuevos && condicionCumple(regla.condicion, datosNuevos)) await dispatchDescontarInsumos(supabase, empresaId, columnas, regla.accion, datosNuevos, 1);
         }
       } catch {
         // mejor esfuerzo, ver comentario de arriba

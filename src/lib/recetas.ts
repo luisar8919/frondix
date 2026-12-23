@@ -1,6 +1,6 @@
 import type { Columna } from "./excel-parser.ts";
 import type { Regla } from "./reglas.ts";
-import { tipoModulo, esRolProducto } from "./roles.ts";
+import { tipoModulo, esRolProducto, camposObligatorios } from "./roles.ts";
 import { esStock } from "./stock.ts";
 
 // "Catálogo de automatizaciones" (antes "Recetas" -- renombrado para no
@@ -259,8 +259,19 @@ export const PLANTILLAS_AUTOMATIZACION: PlantillaAutomatizacion[] = [
     tipoValor: "texto",
     valorPorDefecto: "Cliente mostrador",
     descripcion: (v) => `Si no se escribe un Cliente, se completa solo con "${v}".`,
-    requisito: "Necesita un campo con significado \"Cliente\" de texto libre (sin lista cerrada).",
-    aplicaA: (columnas) => !!col(columnas, "cliente") && !col(columnas, "cliente")?.opcionesFijas?.length,
+    requisito:
+      "Necesita un campo con significado \"Cliente\" de texto libre (sin lista cerrada), en un módulo donde Cliente no sea obligatorio -- en Ventas/Compras el Cliente nunca puede quedar vacío, así que ahí esta regla no tendría nada que hacer. Si tu módulo tiene un campo de cliente que no aparece acá, revisa que tenga ese significado marcado en \"Editar módulo y campos\" (algunas plantillas, como Reservas/citas, no lo traen así de fábrica).",
+    // Bug real encontrado el 2026-12-23: se podía "Activar" esta plantilla en
+    // cualquier Ventas/Compras (Delivery, Órdenes de servicio, Membresías...),
+    // pero `validarCamposRegistro` (roles.ts) exige Cliente siempre que el rol
+    // "cliente" esté presente en un módulo de ese tipo -- la condición de la
+    // regla ("Cliente es \"\"") nunca podía llegar a evaluarse de verdad.
+    aplicaA: (columnas, nombre) => {
+      const cCliente = col(columnas, "cliente");
+      if (!cCliente || cCliente.opcionesFijas?.length) return false;
+      const obligatorios = camposObligatorios(tipoModulo(columnas.map((c) => c.rol), nombre));
+      return !obligatorios.includes("cliente");
+    },
     construir: (columnas, valor) => {
       const cCliente = col(columnas, "cliente");
       if (!cCliente) return null;
@@ -284,7 +295,8 @@ export const PLANTILLAS_AUTOMATIZACION: PlantillaAutomatizacion[] = [
     tipoValor: "ninguno",
     valorPorDefecto: "",
     descripcion: () => "Cada registro nuevo activa el seguimiento de ese cliente (avisa si deja de comprar).",
-    requisito: "Necesita un campo con significado \"Cliente\".",
+    requisito:
+      "Necesita un campo con significado \"Cliente\". Si tu módulo tiene un campo de cliente que no aparece acá, revisa que tenga ese significado marcado en \"Editar módulo y campos\" (algunas plantillas, como Reservas/citas, no lo traen así de fábrica).",
     aplicaA: (columnas) => !!col(columnas, "cliente"),
     construir: () => ({ activa: true, origen: "manual", evento: ["creacion"], condicion: { tipo: "siempre" }, accion: { tipo: "agregar_seguimiento" } }),
     coincideCon: (r) => r.accion.tipo === "agregar_seguimiento" && r.condicion.tipo === "siempre",
