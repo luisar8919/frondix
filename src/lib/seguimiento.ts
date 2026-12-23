@@ -43,6 +43,19 @@ export function horaLocalLima(fecha: Date): string {
   return `${String(l.getUTCHours()).padStart(2, "0")}:${String(l.getUTCMinutes()).padStart(2, "0")}`;
 }
 
+// Día y hora a mostrar para un valor de Fecha, sin depender de si el módulo
+// tiene o no una columna "hora" aparte: DynamicForm.tsx siempre normaliza una
+// fecha pura a medianoche UTC EXACTA, así que esa es la única señal confiable
+// de "sin hora real" -- cualquier otra hora solo la escribe hoy el Punto de
+// Venta (PuntoDeVenta.tsx/VentaScreen.kt), un instante real que sí hay que
+// convertir a hora de Lima.
+export function diaYHoraReal(fecha: Date): { dia: string; hora: string | null } {
+  const esMedianocheUtc =
+    fecha.getUTCHours() === 0 && fecha.getUTCMinutes() === 0 && fecha.getUTCSeconds() === 0 && fecha.getUTCMilliseconds() === 0;
+  if (esMedianocheUtc) return { dia: fecha.toISOString().slice(0, 10), hora: null };
+  return { dia: diaLocalLima(fecha), hora: horaLocalLima(fecha) };
+}
+
 // Días enteros entre una fecha y hoy (hora de Lima). Negativo si la fecha es futura.
 export function diasDesde(iso: unknown, ahora: Date): number | null {
   const t = fechaUTC(iso);

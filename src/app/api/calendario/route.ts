@@ -41,8 +41,6 @@ export async function GET(req: NextRequest) {
   const cProducto = columnas.find((c) => esRolProducto(c.rol) && claveValida(c.key));
   const cCliente = columnas.find((c) => c.rol === "cliente" && claveValida(c.key));
   const cMonto = columnas.find((c) => c.rol === "monto" && claveValida(c.key));
-  // Mismo criterio que CalendarioAgenda.tsx: columna "hora" aparte = Fecha pura.
-  const esFechaPura = columnas.some((c) => c.key === "hora" && c.tipo === "texto");
 
   let filas: FilaCalendario[];
   try {
@@ -56,7 +54,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "No se pudo leer el módulo" }, { status: 500 });
   }
 
-  const porDia = agruparPorDia(filas, anio, mes, esFechaPura);
+  const porDia = agruparPorDia(filas, anio, mes);
 
   return NextResponse.json({
     dias: Object.fromEntries(porDia),
