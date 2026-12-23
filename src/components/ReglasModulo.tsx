@@ -213,6 +213,30 @@ export default function ReglasModulo({
     );
   }
 
+  // Atajos de 1 clic para empezar una regla manual ya armada, en vez de
+  // elegir a ciegas entre 9 tipos de acción con el formulario vacío -- el
+  // mismo rol que ya cumplen las 13 plantillas de Automatizaciones, pero
+  // genéricos (de forma, no de negocio puntual) para los tipos de acción que
+  // todavía no tienen una plantilla propia. El usuario puede seguir ajustando
+  // campo/valor después, esto solo prellena una combinación razonable.
+  function presetSiempreNotificar(i: number) {
+    cambiarRegla(i, { condicion: { tipo: "siempre" }, accion: { tipo: "notificacion_push", titulo: "", mensaje: "" } });
+  }
+  function presetUmbralNotificar(i: number) {
+    const numerica = columnasCondicion.find((c) => c.tipo === "numero") ?? columnasCondicion[0];
+    if (!numerica) return;
+    cambiarRegla(i, { condicion: { tipo: "campo", columnaKey: numerica.key, operador: "mayor", valor: "0" }, accion: { tipo: "notificacion_push", titulo: "", mensaje: "" } });
+  }
+  function presetSumarEnlazado(i: number) {
+    const primero = candidatosSumarCampo[0];
+    if (!primero) return;
+    const modo = primero.tipoObjetivo === "texto" ? "fijar" : "sumar";
+    cambiarRegla(i, {
+      condicion: { tipo: "siempre" },
+      accion: { tipo: "sumar_campo_enlazado", columnaEnlaceKey: primero.columnaEnlaceKey, columnaObjetivoKey: primero.columnaObjetivoKey, delta: 1, modo, valor: primero.opcionesObjetivo?.[0] ?? "" },
+    });
+  }
+
   function cambiarAccion(i: number, r: Regla, tipo: TipoAccion) {
     if (tipo === "ajustar_stock") {
       cambiarRegla(i, { condicion: { tipo: "siempre" }, accion: { tipo } });
@@ -311,10 +335,24 @@ export default function ReglasModulo({
                   </label>
                 ))}
               </div>
+
+            {!(r.accion.tipo === "ajustar_stock" && ajustarStockInfo) && (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <span className="suave pequeno">Empezar desde:</span>
+                <button type="button" className="btn btn-secundario pequeno" onClick={() => presetSiempreNotificar(i)}>🔔 Siempre → Notificarme</button>
+                {columnasCondicion.length > 0 && (
+                  <button type="button" className="btn btn-secundario pequeno" onClick={() => presetUmbralNotificar(i)}>⚠️ Si un campo supera un valor → Notificarme</button>
+                )}
+                {candidatosSumarCampo.length > 0 && (
+                  <button type="button" className="btn btn-secundario pequeno" onClick={() => presetSumarEnlazado(i)}>➕ Siempre → Sumar a un campo enlazado</button>
+                )}
+              </div>
+            )}
+
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              <span className="suave pequeno">Campo</span>
               {r.accion.tipo === "ajustar_stock" && ajustarStockInfo ? (
                 <>
+                  <span className="suave pequeno">Campo</span>
                   <select disabled aria-label="Campo de la condición (fijo)"><option>Este módulo registra</option></select>
                   <select disabled aria-label="Operador (fijo)"><option>es</option></select>
                   <select disabled aria-label="Valor (fijo)">
@@ -323,49 +361,63 @@ export default function ReglasModulo({
                 </>
               ) : (
                 <>
+                  <span className="suave pequeno">Cuándo se aplica</span>
                   <select
-                    aria-label="Campo de la condición"
-                    value={cond.key}
-                    onChange={(e) => {
-                      const key = e.target.value;
-                      const operador = operadoresDe(key)[0].valor;
-                      cambiarRegla(i, { condicion: { tipo: "campo", columnaKey: key, operador, valor: columnaDe(key)?.opcionesFijas?.[0] ?? "" } });
-                    }}
+                    aria-label="Cuándo se aplica"
+                    value={r.condicion.tipo === "siempre" ? "siempre" : "condicion"}
+                    onChange={(e) => cambiarRegla(i, { condicion: e.target.value === "siempre" ? { tipo: "siempre" } : condicionPorDefecto() })}
                   >
-                    {columnasCondicion.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                    <option value="siempre">Siempre que se guarde</option>
+                    <option value="condicion">Solo si se cumple una condición</option>
                   </select>
-                  <select
-                    aria-label="Operador"
-                    value={cond.operador}
-                    onChange={(e) => cambiarRegla(i, { condicion: { tipo: "campo", columnaKey: cond.key, operador: e.target.value as Operador, valor: cond.valor } })}
-                  >
-                    {operadoresDe(cond.key).map((op) => <option key={op.valor} value={op.valor}>{op.etiqueta}</option>)}
-                  </select>
-                  <select
-                    aria-label="Comparar contra"
-                    value={r.condicion.tipo === "campo" && r.condicion.compararColumnaKey ? "campo" : "valor"}
-                    onChange={(e) => {
-                      if (e.target.value === "campo") {
-                        const otra = columnasCondicion.find((c) => c.key !== cond.key) ?? columnasCondicion[0];
-                        cambiarRegla(i, { condicion: { tipo: "campo", columnaKey: cond.key, operador: cond.operador, valor: "", compararColumnaKey: otra?.key } });
-                      } else {
-                        cambiarRegla(i, { condicion: { tipo: "campo", columnaKey: cond.key, operador: cond.operador, valor: columnaDe(cond.key)?.opcionesFijas?.[0] ?? "" } });
-                      }
-                    }}
-                  >
-                    <option value="valor">un valor</option>
-                    <option value="campo">otro campo</option>
-                  </select>
-                  {r.condicion.tipo === "campo" && r.condicion.compararColumnaKey ? (
-                    <select
-                      aria-label="Campo a comparar"
-                      value={r.condicion.compararColumnaKey}
-                      onChange={(e) => cambiarRegla(i, { condicion: { tipo: "campo", columnaKey: cond.key, operador: cond.operador, valor: "", compararColumnaKey: e.target.value } })}
-                    >
-                      {columnasCondicion.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-                    </select>
-                  ) : (
-                    valorInput(cond.key, cond.valor, (v) => cambiarRegla(i, { condicion: { tipo: "campo", columnaKey: cond.key, operador: cond.operador, valor: v } }), "Valor de la condición")
+                  {r.condicion.tipo !== "siempre" && (
+                    <>
+                      <span className="suave pequeno">Campo</span>
+                      <select
+                        aria-label="Campo de la condición"
+                        value={cond.key}
+                        onChange={(e) => {
+                          const key = e.target.value;
+                          const operador = operadoresDe(key)[0].valor;
+                          cambiarRegla(i, { condicion: { tipo: "campo", columnaKey: key, operador, valor: columnaDe(key)?.opcionesFijas?.[0] ?? "" } });
+                        }}
+                      >
+                        {columnasCondicion.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                      </select>
+                      <select
+                        aria-label="Operador"
+                        value={cond.operador}
+                        onChange={(e) => cambiarRegla(i, { condicion: { tipo: "campo", columnaKey: cond.key, operador: e.target.value as Operador, valor: cond.valor } })}
+                      >
+                        {operadoresDe(cond.key).map((op) => <option key={op.valor} value={op.valor}>{op.etiqueta}</option>)}
+                      </select>
+                      <select
+                        aria-label="Comparar contra"
+                        value={r.condicion.tipo === "campo" && r.condicion.compararColumnaKey ? "campo" : "valor"}
+                        onChange={(e) => {
+                          if (e.target.value === "campo") {
+                            const otra = columnasCondicion.find((c) => c.key !== cond.key) ?? columnasCondicion[0];
+                            cambiarRegla(i, { condicion: { tipo: "campo", columnaKey: cond.key, operador: cond.operador, valor: "", compararColumnaKey: otra?.key } });
+                          } else {
+                            cambiarRegla(i, { condicion: { tipo: "campo", columnaKey: cond.key, operador: cond.operador, valor: columnaDe(cond.key)?.opcionesFijas?.[0] ?? "" } });
+                          }
+                        }}
+                      >
+                        <option value="valor">un valor</option>
+                        <option value="campo">otro campo</option>
+                      </select>
+                      {r.condicion.tipo === "campo" && r.condicion.compararColumnaKey ? (
+                        <select
+                          aria-label="Campo a comparar"
+                          value={r.condicion.compararColumnaKey}
+                          onChange={(e) => cambiarRegla(i, { condicion: { tipo: "campo", columnaKey: cond.key, operador: cond.operador, valor: "", compararColumnaKey: e.target.value } })}
+                        >
+                          {columnasCondicion.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                        </select>
+                      ) : (
+                        valorInput(cond.key, cond.valor, (v) => cambiarRegla(i, { condicion: { tipo: "campo", columnaKey: cond.key, operador: cond.operador, valor: v } }), "Valor de la condición")
+                      )}
+                    </>
                   )}
                 </>
               )}

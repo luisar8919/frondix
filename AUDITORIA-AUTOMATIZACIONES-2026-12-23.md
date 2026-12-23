@@ -10,6 +10,8 @@
 > cada venta" — esa sí escribía siempre en el catálogo equivocado. Dejo el texto original del
 > hallazgo tal cual se escribió en su momento (con una nota aclaratoria en el lugar exacto del
 > error), por transparencia del proceso.
+>
+> **Hallazgo #4 también implementado (2026-12-23):** ver "Correcciones aplicadas" al final.
 
 # Auditoría de automatizaciones — web (Frondix)
 
@@ -285,9 +287,37 @@ marcado), ambas tarjetas muestran ahora el mensaje con la pista correcta.
 
 Archivo tocado: `src/lib/recetas.ts`.
 
+### Hallazgo #4: el salto de complejidad entre "Automatizaciones" y "Condicionales"
+
+**Fix (en `src/components/ReglasModulo.tsx`, pantalla Condicionales):**
+
+1. **Toggle "Cuándo se aplica"**: antes, el formulario de una regla manual siempre mostraba los
+   4 campos de la condición (Campo/Operador/Comparar/Valor) armados por defecto, sin ninguna forma
+   de decir "esto va siempre, sin condición" salvo construyendo y descartando una condición real.
+   Ahora hay un selector explícito ("Siempre que se guarde" / "Solo si se cumple una condición")
+   arriba de esos campos — al elegir "Siempre" los 4 controles de condición desaparecen por
+   completo. Para cualquier regla que no necesite condición (notificaciones, contadores, etc.),
+   esto corta 3-4 de los 8-12 pasos documentados.
+2. **3 presets de 1 clic ("Empezar desde:")** para los tipos de acción que todavía no tienen
+   plantilla propia en Automatizaciones: "Siempre → Notificarme" (condición + acción ya armadas),
+   "Si un campo supera un valor → Notificarme" (arma la condición sobre el primer campo numérico
+   del módulo, operador "mayor que", listo para solo cambiar el campo/valor) y "Siempre → Sumar a
+   un campo enlazado" (solo si el módulo tiene algún enlace numérico/texto candidato). Mismo rol
+   que las 13 plantillas de Automatizaciones, pero genéricos en vez de atados a un caso de negocio
+   puntual — el usuario sigue pudiendo ajustar cualquier campo después de aplicar el preset.
+
+**Verificado en vivo:** con un módulo Ventas de prueba (enlazado a un módulo Clientes), los 3
+presets prellenan correctamente condición+acción en 1 clic (confirmado leyendo los `<select>`
+resultantes: "Siempre que se guarde" + "Notificación push"; "Solo si se cumple una condición" con
+Monto > 0 + "Notificación push"; "Siempre que se guarde" + "Sumar un campo enlazado" con el primer
+candidato real del módulo), y el toggle manual colapsa/expande los campos de condición en ambos
+sentidos sin perder la acción ya elegida.
+
+Archivo tocado: `src/components/ReglasModulo.tsx`.
+
 ### Verificación general
 
 `npx tsc --noEmit` sin errores y los 21 tests de `npm test` en verde (incluye `test-recetas` y
-`test-reglas`, que cubren parte de esta lógica). Las 2 cuentas de prueba usadas para verificar
-estos 3 arreglos (`qa.verif.ajustarstock@example.com`, `qa.verif.hallazgos23@example.com`) y sus
-datos fueron eliminadas al cierre.
+`test-reglas`, que cubren parte de esta lógica). Las 3 cuentas de prueba usadas para verificar
+estos 4 arreglos (`qa.verif.ajustarstock@example.com`, `qa.verif.hallazgos23@example.com`,
+`qa.verif.condicionales@example.com`) y sus datos fueron eliminadas al cierre.
