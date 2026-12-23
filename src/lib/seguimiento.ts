@@ -35,6 +35,14 @@ export function diaLocalLima(fecha: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+// Hora de Lima ("14:30") de un instante real -- mismo criterio que diaLocalLima,
+// para mostrar la hora real de una Fecha con hora (ej. Ventas desde el Punto de
+// Venta), nunca la hora UTC cruda.
+export function horaLocalLima(fecha: Date): string {
+  const l = new Date(fecha.getTime() + OFFSET_LIMA_MS);
+  return `${String(l.getUTCHours()).padStart(2, "0")}:${String(l.getUTCMinutes()).padStart(2, "0")}`;
+}
+
 // Días enteros entre una fecha y hoy (hora de Lima). Negativo si la fecha es futura.
 export function diasDesde(iso: unknown, ahora: Date): number | null {
   const t = fechaUTC(iso);
