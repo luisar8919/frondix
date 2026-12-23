@@ -86,7 +86,13 @@ export type Accion =
   // correo real al CLIENTE del negocio, al campo con rol "correo" de ESE
   // registro. El asunto se arma solo con el nombre de la empresa al momento
   // de enviar (ver reglasAplicar.ts), no se guarda acá.
-  | { tipo: "enviar_correo_cliente"; mensaje: string }
+  // `incluirLinkSeguimiento`: agrega al final un link público de solo
+  // lectura (/seguimiento/[datasetId]/[recordId]) con el estado actual del
+  // registro -- requiere que el módulo tenga una columna rol "estado" (si
+  // no, el link no se agrega, ver reglasAplicar.ts). El propio id del
+  // registro (uuid real) es el secreto del link, igual criterio que las
+  // URLs firmadas de adjuntos: no hace falta un toggle "público" aparte.
+  | { tipo: "enviar_correo_cliente"; mensaje: string; incluirLinkSeguimiento?: boolean }
   // Para Ventas de un PRODUCTO TERMINADO (ej. "Lomo saltado") que en realidad
   // consume varios insumos del mismo Stock enlazado (carne, papa, cebolla) --
   // `receta` es texto plano "Insumo:cantidad, Insumo:cantidad" (parseado en

@@ -165,9 +165,37 @@ export const PLANTILLAS_AUTOMATIZACION: PlantillaAutomatizacion[] = [
     }),
     // Por estructura (igual criterio que "notificacion_personalizada"): no
     // importa el texto del mensaje, importa que sea ESTA acción en "siempre"
-    // + solo creación.
-    coincideCon: (r) => r.accion.tipo === "enviar_correo_cliente" && r.condicion.tipo === "siempre" && !!r.evento && r.evento.length === 1 && r.evento[0] === "creacion",
+    // + solo creación. Excluye la variante con link de seguimiento (recipe
+    // aparte, "enviar_link_seguimiento_correo") aunque comparta accion.tipo.
+    coincideCon: (r) => r.accion.tipo === "enviar_correo_cliente" && !r.accion.incluirLinkSeguimiento && r.condicion.tipo === "siempre" && !!r.evento && r.evento.length === 1 && r.evento[0] === "creacion",
     extraerValor: (r) => (r.accion.tipo === "enviar_correo_cliente" ? r.accion.mensaje : ""),
+    columnaFaltante: (columnas) => {
+      if (col(columnas, "correo") || columnas.some((c) => c.key === "correo")) return null;
+      return { columna: { key: "correo", label: "Correo electrónico", tipo: "texto", rol: "correo", sospechosa: false }, valorDefecto: "" };
+    },
+  },
+  {
+    clave: "enviar_link_seguimiento_correo",
+    especifica: false,
+    icono: "🔗",
+    titulo: "Enviarle el link de seguimiento por correo",
+    tipoValor: "ninguno",
+    valorPorDefecto: "",
+    descripcion: () => "Cada vez que se cree un registro nuevo con su correo cargado, le llega un link público donde puede ver el estado actual (ej. \"En camino\", \"Entregado\") sin necesitar cuenta.",
+    requisito: "Necesita un campo con significado \"Correo electrónico\" y una columna de Estado.",
+    // A diferencia de "notificar_cliente_correo", acá SÍ exige una columna de
+    // Estado -- sin eso el link no tendría nada que mostrar. No se ofrece
+    // columnaFaltante para Estado (no es un campo simple con un default
+    // razonable, a diferencia de Correo): si el módulo no la tiene, esta
+    // recipe directamente no aparece.
+    aplicaA: (columnas) => !!col(columnas, "correo") && columnas.some((c) => c.rol === "estado"),
+    construir: () => ({
+      activa: true, origen: "manual", evento: ["creacion"],
+      condicion: { tipo: "siempre" },
+      accion: { tipo: "enviar_correo_cliente", mensaje: "Puedes seguir el estado de tu pedido en este link:", incluirLinkSeguimiento: true },
+    }),
+    coincideCon: (r) => r.accion.tipo === "enviar_correo_cliente" && !!r.accion.incluirLinkSeguimiento && r.condicion.tipo === "siempre" && !!r.evento && r.evento.length === 1 && r.evento[0] === "creacion",
+    extraerValor: () => "",
     columnaFaltante: (columnas) => {
       if (col(columnas, "correo") || columnas.some((c) => c.key === "correo")) return null;
       return { columna: { key: "correo", label: "Correo electrónico", tipo: "texto", rol: "correo", sospechosa: false }, valorDefecto: "" };

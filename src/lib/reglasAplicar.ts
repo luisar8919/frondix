@@ -279,7 +279,12 @@ export async function aplicarReglasDesdeRegistro(
         const correo = cCorreo ? String(datosEval[cCorreo.key] ?? "").trim() : "";
         if (correo) {
           const info = await empresaInfo();
-          await enviarCorreoAlCliente(correo, info.nombre, regla.accion.mensaje, info.smtp);
+          let mensaje: string = regla.accion.mensaje;
+          if (regla.accion.incluirLinkSeguimiento && datasetId && recordId) {
+            const link = `https://www.frondix.com/seguimiento/${datasetId}/${recordId}`;
+            mensaje += ` <a href="${link}">Ver estado de mi pedido</a>`;
+          }
+          await enviarCorreoAlCliente(correo, info.nombre, mensaje, info.smtp);
         }
       } catch {
         // ver comentario de arriba -- ej. RESEND_API_KEY sin configurar o correo inválido
