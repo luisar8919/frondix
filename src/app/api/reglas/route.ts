@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { crearClienteServidor } from "@/lib/supabase/server";
 import { empresaDelUsuarioServidor } from "@/lib/sesionServidor";
 import { rolRestringido, rolEnEmpresa } from "@/lib/permisos";
-import { tipoModulo, esRolProducto } from "@/lib/roles";
-import { esStock, esMenu } from "@/lib/stock";
+import { infoAjustarStock } from "@/lib/stock";
 import { claveValida } from "@/lib/enlaces";
 import type { Columna } from "@/lib/excel-parser";
 import type { Regla } from "@/lib/reglas";
@@ -30,38 +29,6 @@ export async function GET() {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const todos = (datasets ?? []).map((d) => ({ id: d.id as string, nombre: d.nombre as string, columnas: d.columnas as Columna[] }));
-
-  // Lo mismo que datasetStockDe()/esStock() en stock.ts (servidor, no se puede
-  // importar directo porque necesita el cliente de Supabase) -- si este módulo
-  // tiene una columna Producto enlazada a un dataset que "parece" Stock, puede
-  // ofrecer "Ajustar Stock automáticamente" como acción seleccionable, no solo
-  // como algo que el sistema crea solo al enlazar. Devuelve el detalle real
-  // (tipo ventas/compras, a qué Stock le pega, qué columna de Cantidad usa) para
-  // que la UI lo muestre armado con su propia estructura, no solo un título.
-  function infoAjustarStock(columnas: Columna[], nombre: string) {
-    const tipo = tipoModulo(columnas.map((c) => c.rol), nombre);
-    const cProducto = columnas.find((c) => esRolProducto(c.rol) && c.enlace && claveValida(c.enlace.columnaKey));
-    if (!cProducto?.enlace) return null;
-    const destinoDs = todos.find((d) => d.id === cProducto.enlace!.datasetId);
-    if (!destinoDs) return null;
-    const cCantidad = columnas.find((c) => c.rol === "cantidad");
-
-    if (tipo === "ventas" || tipo === "compras") {
-      // Producto enlazado a un Stock real (de siempre), o a un Menú con
-      // composición (ver esMenu en stock.ts) -- ambos pasan por
-      // ajustarStockDesdeRegistro, solo cambia qué descuenta por debajo.
-      if (!esStock(destinoDs.columnas) && !esMenu(destinoDs.columnas)) return null;
-      return { tipoModulo: tipo, stockNombre: destinoDs.nombre, cantidadLabel: cCantidad?.label ?? null };
-    }
-
-    // Módulo "otro" (ej. Órdenes de servicio): solo aplica si el Producto
-    // está enlazado específicamente a un MENÚ -- un trabajo/servicio
-    // realizado consume insumos igual que una venta, aunque el módulo no
-    // cuente como ingreso en Reportes. Nunca para un Stock directo (ese caso
-    // ya lo cubre Traslados con su propio mecanismo, sin pasar por acá).
-    if (!esMenu(destinoDs.columnas)) return null;
-    return { tipoModulo: "otro" as const, stockNombre: destinoDs.nombre, cantidadLabel: cCantidad?.label ?? null };
-  }
 
   // Candidatos para "Sumar/fijar un campo enlazado" (generaliza ajustar_stock
   // a cualquier campo de cualquier módulo enlazado, ej. sumar 1 a "Visitas"
@@ -100,7 +67,7 @@ export async function GET() {
       nombre: d.nombre as string,
       columnas: d.columnas as Columna[],
       reglas: (d.reglas as Regla[]) ?? [],
-      ajustarStockInfo: infoAjustarStock(d.columnas as Columna[], d.nombre as string),
+      ajustarStockInfo: infoAjustarStock(d.columnas as Columna[], d.nombre as string, todos),
       hayCorreo: (d.columnas as Columna[]).some((c) => c.rol === "correo"),
       hayCliente: (d.columnas as Columna[]).some((c) => c.rol === "cliente"),
       candidatosSumarCampo: candidatosSumarCampo(d.columnas as Columna[]),

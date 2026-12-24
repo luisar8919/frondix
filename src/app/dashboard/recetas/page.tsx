@@ -6,11 +6,20 @@ import RecetasModulo from "@/components/RecetasModulo";
 import type { Columna } from "@/lib/excel-parser";
 import type { Regla } from "@/lib/reglas";
 
+// Mismo shape que /dashboard/reglas/page.tsx (duplicado a propósito, ver
+// comentario en RecetasModulo.tsx).
+interface AjustarStockInfo {
+  tipoModulo: "ventas" | "compras" | "otro";
+  stockNombre: string;
+  cantidadLabel: string | null;
+}
+
 interface ModuloConReglas {
   datasetId: string;
   nombre: string;
   columnas: Columna[];
   reglas: Regla[];
+  ajustarStockInfo: AjustarStockInfo | null;
 }
 
 // Catálogo de automatizaciones (nombre visible, antes "Recetas"): reglas pre-armadas
@@ -66,6 +75,7 @@ export default function RecetasPage() {
           nombre={m.nombre}
           columnas={m.columnas}
           reglas={m.reglas}
+          ajustarStockInfo={m.ajustarStockInfo}
           onGuardado={(reglas) => setModulos((ms) => ms?.map((x) => (x.datasetId === m.datasetId ? { ...x, reglas } : x)) ?? ms)}
           onColumnasActualizadas={(columnas) => setModulos((ms) => ms?.map((x) => (x.datasetId === m.datasetId ? { ...x, columnas } : x)) ?? ms)}
         />

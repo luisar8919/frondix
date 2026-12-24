@@ -7,6 +7,18 @@ import type { Regla } from "@/lib/reglas";
 import { PLANTILLAS_AUTOMATIZACION, aplicarPlantilla, type PlantillaAutomatizacion } from "@/lib/recetas";
 import { enviarConfirmando } from "@/lib/confirmar";
 
+// Mismo shape que ReglasModulo.tsx/dashboard/reglas/page.tsx (duplicado a
+// propósito, igual que ahí -- no hay un módulo de tipos compartido para esto
+// todavía). Lo arma /api/reglas/route.ts (infoAjustarStock) verificando DE
+// VERDAD que el Producto enlazado apunte a un Stock o Menú real -- a
+// diferencia de `aplicaA` de ajustar_stock en recetas.ts, que solo mira si
+// HAY un enlace, sin importar a qué apunta.
+interface AjustarStockInfo {
+  tipoModulo: "ventas" | "compras" | "otro";
+  stockNombre: string;
+  cantidadLabel: string | null;
+}
+
 // Galería del "Catálogo de automatizaciones" (antes "Recetas"): reglas
 // pre-armadas en lenguaje simple (ícono + frase + a lo sumo un valor), para
 // quien no quiere ver Campo/Operador/Acción -- ver el comentario largo en
@@ -20,6 +32,7 @@ export default function RecetasModulo({
   nombre,
   columnas,
   reglas,
+  ajustarStockInfo,
   onGuardado,
   onColumnasActualizadas,
 }: {
@@ -27,6 +40,14 @@ export default function RecetasModulo({
   nombre: string;
   columnas: Columna[];
   reglas: Regla[];
+  // null = el Producto de este módulo (si tiene) no está enlazado a un Stock
+  // ni a un Menú real -- ver interfaz de arriba. Bug real encontrado el
+  // 2026-12-24 (testing de un negocio nuevo, Delivery con su Producto
+  // enlazado al catálogo "Servicios" que se crea solo): sin este chequeo, la
+  // tarjeta de "Ajustar Stock automáticamente" se podía "Activar" igual, y la
+  // regla quedaba activa para siempre sin ajustar ningún Stock real (mismo
+  // enlace que ya usa "Condicionales" -- ReglasModulo.tsx -- para esto mismo).
+  ajustarStockInfo: AjustarStockInfo | null;
   onGuardado: (reglas: Regla[]) => void;
   // Solo se llama cuando "Activar" agregó un campo que faltaba (columnaFaltante,
   // ver recetas.ts) -- el padre debe refrescar su copia de `columnas` para que
@@ -98,7 +119,12 @@ export default function RecetasModulo({
   const generales = PLANTILLAS_AUTOMATIZACION.filter((rc) => !rc.especifica);
 
   function tarjetaReceta(rc: PlantillaAutomatizacion) {
-    const aplica = rc.aplicaA(columnas, nombre);
+    // "ajustar_stock" es la única plantilla cuyo `aplicaA` (recetas.ts, por
+    // diseño cliente-only: solo ve las columnas de ESTE módulo) no puede
+    // verificar a qué apunta el enlace -- acá sí tenemos ese dato real
+    // (ajustarStockInfo, calculado en el servidor), así que pisa el `aplica`
+    // genérico para esta tarjeta puntual. El resto de plantillas no se toca.
+    const aplica = rc.clave === "ajustar_stock" ? !!ajustarStockInfo : rc.aplicaA(columnas, nombre);
     const existente = aplica ? reglas.find((r) => rc.coincideCon(r, columnas)) : undefined;
     const activa = !!existente?.activa;
     const valorActual = borradores[rc.clave] ?? (existente ? rc.extraerValor(existente) : rc.valorPorDefecto);

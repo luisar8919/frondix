@@ -3,6 +3,7 @@ import { crearClienteServidor } from "@/lib/supabase/server";
 import { empresaDelUsuarioServidor } from "@/lib/sesionServidor";
 import { rolRestringido, rolEnEmpresa } from "@/lib/permisos";
 import { PLANTILLAS_AUTOMATIZACION } from "@/lib/recetas";
+import { infoAjustarStock } from "@/lib/stock";
 import type { Columna } from "@/lib/excel-parser";
 import type { Regla } from "@/lib/reglas";
 
@@ -26,13 +27,21 @@ export async function GET() {
     .order("created_at", { ascending: false });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+  const todos = (datasets ?? []).map((d) => ({ id: d.id as string, nombre: d.nombre as string, columnas: d.columnas as Columna[] }));
+
   const modulos = (datasets ?? []).map((d) => {
     const columnas = d.columnas as Columna[];
     const reglas = (d.reglas as Regla[]) ?? [];
     const nombre = d.nombre as string;
+    // Ver comentario de infoAjustarStock (stock.ts): "ajustar_stock" es la
+    // única plantilla cuyo aplicaA no puede verificar a qué apunta el enlace
+    // (ese chequeo necesita ver OTROS datasets de la empresa) -- acá sí los
+    // tenemos, así que se calcula una sola vez por módulo y pisa el `aplica`
+    // genérico solo para esa tarjeta puntual.
+    const ajustarStockInfo = infoAjustarStock(columnas, nombre, todos);
 
     function tarjeta(rc: (typeof PLANTILLAS_AUTOMATIZACION)[number]) {
-      const aplica = rc.aplicaA(columnas, nombre);
+      const aplica = rc.clave === "ajustar_stock" ? !!ajustarStockInfo : rc.aplicaA(columnas, nombre);
       const existente = aplica ? reglas.find((r) => rc.coincideCon(r, columnas)) : undefined;
       const activa = !!existente?.activa;
       const valorActual = existente ? rc.extraerValor(existente) : rc.valorPorDefecto;

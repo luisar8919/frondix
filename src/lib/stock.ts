@@ -62,6 +62,54 @@ export function esMenu(columnas: Columna[]): boolean {
 // Se crea sola (ver enlazarStockAutomatico en datasets/crear/route.ts) solo
 // cuando un módulo de servicios (columna "estado") necesita un catálogo y no
 // hay ningún Menú al que enlazar.
+export interface AjustarStockInfo {
+  // "otro": módulo que no cuenta como venta/compra en Reportes (ej. Órdenes
+  // de servicio) pero su Producto está enlazado a un Menú -- un
+  // trabajo/servicio realizado también consume insumos.
+  tipoModulo: "ventas" | "compras" | "otro";
+  stockNombre: string;
+  cantidadLabel: string | null;
+}
+
+// Único lugar que decide si "Ajustar Stock automáticamente" tiene de verdad
+// algo que ajustar -- antes vivía SOLO inline en /api/reglas/route.ts
+// (Condicionales), que es server-side y puede ver a qué dataset apunta el
+// enlace. La galería de Automatizaciones (RecetasModulo.tsx) nunca lo
+// consultaba: resolvía su propio `aplicaA` 100% client-side, que solo mira
+// "¿hay un enlace?" sin ver si el destino es un Stock/Menú real -- bug real
+// encontrado el 2026-12-24 probando un negocio nuevo (Delivery con su
+// Producto enlazado al catálogo "Servicios" que se crea solo, no un Stock):
+// la tarjeta se podía "Activar" igual y la regla quedaba activa para siempre
+// sin ajustar ningún Stock. Extraído acá para que /api/reglas (Condicionales)
+// y /api/automatizaciones (Condicionales + Automatizaciones vía API, app
+// nativa) usen EXACTAMENTE el mismo criterio en vez de 2 copias que se podían
+// desincronizar -- ver RecetasModulo.tsx, que ahora recibe este resultado ya
+// calculado en vez de reconfiar en `aplicaA`.
+export function infoAjustarStock(columnas: Columna[], nombre: string, todosLosDatasets: { id: string; nombre: string; columnas: Columna[] }[]): AjustarStockInfo | null {
+  const tipo = tipoModulo(columnas.map((c) => c.rol), nombre);
+  const cProducto = columnas.find((c) => esRolProducto(c.rol) && c.enlace && claveValida(c.enlace.columnaKey));
+  if (!cProducto?.enlace) return null;
+  const destinoDs = todosLosDatasets.find((d) => d.id === cProducto.enlace!.datasetId);
+  if (!destinoDs) return null;
+  const cCantidad = columnas.find((c) => c.rol === "cantidad");
+
+  if (tipo === "ventas" || tipo === "compras") {
+    // Producto enlazado a un Stock real (de siempre), o a un Menú con
+    // composición (ver esMenu arriba) -- ambos pasan por
+    // ajustarStockDesdeRegistro, solo cambia qué descuenta por debajo.
+    if (!esStock(destinoDs.columnas) && !esMenu(destinoDs.columnas)) return null;
+    return { tipoModulo: tipo, stockNombre: destinoDs.nombre, cantidadLabel: cCantidad?.label ?? null };
+  }
+
+  // Módulo "otro" (ej. Órdenes de servicio): solo aplica si el Producto
+  // está enlazado específicamente a un MENÚ -- un trabajo/servicio
+  // realizado consume insumos igual que una venta, aunque el módulo no
+  // cuente como ingreso en Reportes. Nunca para un Stock directo (ese caso
+  // ya lo cubre Traslados con su propio mecanismo, sin pasar por acá).
+  if (!esMenu(destinoDs.columnas)) return null;
+  return { tipoModulo: "otro" as const, stockNombre: destinoDs.nombre, cantidadLabel: cCantidad?.label ?? null };
+}
+
 export function esServicios(columnas: Columna[]): boolean {
   return columnas.some((c) => c.rol === "producto") && columnas.some((c) => c.rol === "precio") && !columnas.some((c) => c.rol === "composicion");
 }

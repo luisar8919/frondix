@@ -260,12 +260,22 @@ export const PLANTILLAS_AUTOMATIZACION: PlantillaAutomatizacion[] = [
     valorPorDefecto: "Cliente mostrador",
     descripcion: (v) => `Si no se escribe un Cliente, se completa solo con "${v}".`,
     requisito:
-      "Necesita un campo con significado \"Cliente\" de texto libre (sin lista cerrada), en un módulo donde Cliente no sea obligatorio -- en Ventas/Compras el Cliente nunca puede quedar vacío, así que ahí esta regla no tendría nada que hacer. Si tu módulo tiene un campo de cliente que no aparece acá, revisa que tenga ese significado marcado en \"Editar módulo y campos\" (algunas plantillas, como Reservas/citas, no lo traen así de fábrica).",
+      "Necesita un campo con significado \"Cliente\" de texto libre (sin lista cerrada), en un módulo donde Cliente no sea obligatorio -- en Ventas/Compras el Cliente nunca puede quedar vacío, así que ahí esta regla no tendría nada que hacer. Si tu módulo tiene un campo de cliente que no aparece acá, revisa que tenga ese significado marcado en \"Editar módulo y campos\" (algunas plantillas, como Reservas/citas, no lo traen así de fábrica) -- PERO si ese mismo módulo ya tiene un campo \"Producto\" o \"Servicio\", marcar Cliente ahí lo reclasifica como Ventas (ver tipoModulo en roles.ts) y Cliente pasa a ser obligatorio, así que esta regla seguiría sin aplicar. En ese caso no hay forma de activarla sin antes quitarle el significado a ese campo Producto/Servicio.",
     // Bug real encontrado el 2026-12-23: se podía "Activar" esta plantilla en
     // cualquier Ventas/Compras (Delivery, Órdenes de servicio, Membresías...),
     // pero `validarCamposRegistro` (roles.ts) exige Cliente siempre que el rol
     // "cliente" esté presente en un módulo de ese tipo -- la condición de la
     // regla ("Cliente es \"\"") nunca podía llegar a evaluarse de verdad.
+    // 2do hallazgo real, 2026-12-24 (testing de un negocio nuevo con Reservas/
+    // citas, el ejemplo que el propio texto de arriba sugería): marcar
+    // "Cliente" en un módulo que YA tiene un campo "Producto"/"Servicio" (ej.
+    // Reservas trae "Servicio" con ese rol de fábrica) hace que tipoModulo()
+    // lo reclasifique de "otro" a "ventas" (línea `cliente && (producto ||
+    // monto) -> ventas`) -- Cliente pasa a ser obligatorio por ese mismo
+    // cambio, y la plantilla sigue sin poder activarse. La pista de arriba
+    // mandaba a esa trampa sin advertirlo; se agregó la advertencia en vez de
+    // tocar tipoModulo() (reclasificar también afecta Reportes de ingresos,
+    // cambio de alcance mucho mayor que esta plantilla puntual).
     aplicaA: (columnas, nombre) => {
       const cCliente = col(columnas, "cliente");
       if (!cCliente || cCliente.opcionesFijas?.length) return false;
