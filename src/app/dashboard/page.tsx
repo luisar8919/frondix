@@ -4,6 +4,7 @@ import { crearClienteServidor } from "@/lib/supabase/server";
 import { empresaDelUsuarioServidor } from "@/lib/sesionServidor";
 import CuentasPorCobrar from "@/components/CuentasPorCobrar";
 import CuentasPorPagar from "@/components/CuentasPorPagar";
+import VentasPrometidas from "@/components/VentasPrometidas";
 import ConsejosInicio from "@/components/ConsejosInicio";
 import { rolEnEmpresa, rolRestringido } from "@/lib/permisos";
 import { tipoModulo, type RolColumna } from "@/lib/roles";
@@ -282,6 +283,7 @@ export default async function DashboardPage() {
 
       {hayModulos && <ConsejosInicio />}
 
+      {hayModulos && !rolBloqueado && <VentasPrometidas />}
       {hayModulos && !rolBloqueado && <CuentasPorCobrar />}
       {hayModulos && !rolBloqueado && <CuentasPorPagar />}
     </>

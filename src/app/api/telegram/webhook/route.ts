@@ -3,19 +3,23 @@ import { ipDePeticion, limitePorIp } from "@/lib/limiteIp";
 import { crearClienteAdmin } from "@/lib/supabase/admin";
 
 // Telegram llama a esto por cada mensaje que le mandan al bot. Lo único que
-// nos importa: "/start <empresaId>", el deep-link que arma la pantalla de
-// Mi Empresa (t.me/<bot>?start=<empresaId>) -- eso vincula el chat_id real
-// del dueño del negocio a su empresa, sin que nunca tengamos que pedirle
-// su usuario de Telegram a mano.
+// nos importa: "/start <token>", el deep-link que arma la pantalla de Mi
+// Empresa (t.me/<bot>?start=<token>, ver /api/telegram/generar-codigo) --
+// vincula el chat_id real del dueño del negocio a su empresa, sin que nunca
+// tengamos que pedirle su usuario de Telegram a mano. El token (no el
+// empresaId crudo, que no es secreto) es la prueba de que quien lo generó ya
+// estaba logueado como dueño/admin de esa empresa -- de un solo uso y expira
+// a los 10 minutos.
 export async function POST(req: NextRequest) {
   if (!limitePorIp(ipDePeticion(req), 60)) {
     return NextResponse.json({ error: "Demasiadas peticiones" }, { status: 429 });
   }
 
-  // Telegram manda este header con el secret_token configurado en setWebhook,
-  // si ya lo configuramos -- evita que cualquiera nos mande updates falsos.
+  // Telegram manda este header con el secret_token configurado en setWebhook.
+  // Si todavía no está puesto TELEGRAM_WEBHOOK_SECRET, el webhook rechaza
+  // todo en vez de aceptarlo sin validar nada (fail-closed, no fail-open).
   const secreto = req.headers.get("x-telegram-bot-api-secret-token");
-  if (process.env.TELEGRAM_WEBHOOK_SECRET && secreto !== process.env.TELEGRAM_WEBHOOK_SECRET) {
+  if (!process.env.TELEGRAM_WEBHOOK_SECRET || secreto !== process.env.TELEGRAM_WEBHOOK_SECRET) {
     return NextResponse.json({ error: "Token inválido" }, { status: 403 });
   }
 
@@ -24,11 +28,18 @@ export async function POST(req: NextRequest) {
   const chatId = body?.message?.chat?.id;
 
   if (texto?.startsWith("/start ") && chatId) {
-    const empresaId = texto.slice("/start ".length).trim();
+    const token = texto.slice("/start ".length).trim();
     const admin = crearClienteAdmin();
-    const { data: empresa } = await admin.from("empresas").select("id").eq("id", empresaId).single();
+    const { data: empresa } = await admin
+      .from("empresas")
+      .select("id")
+      .eq("telegram_link_token", token)
+      .gt("telegram_link_token_exp", new Date().toISOString())
+      .single();
     if (empresa) {
-      await admin.from("empresas").update({ telegram_chat_id: String(chatId) }).eq("id", empresaId);
+      // Se limpia el token al usarlo: de un solo uso, no se puede reutilizar
+      // el mismo link para vincular otro chat después.
+      await admin.from("empresas").update({ telegram_chat_id: String(chatId), telegram_link_token: null, telegram_link_token_exp: null }).eq("id", empresa.id);
       await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

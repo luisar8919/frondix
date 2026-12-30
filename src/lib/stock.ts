@@ -209,8 +209,8 @@ export async function ajustarStock(
   producto: string,
   delta: number,
   registro: { empresaId: string; tipo: TipoMovimientoStock; userId: string | null; motivo?: string | null }
-): Promise<void> {
-  if (!claveValida(claveProducto) || !producto || delta === 0) return;
+): Promise<number | null> {
+  if (!claveValida(claveProducto) || !producto || delta === 0) return null;
 
   const { data: fila } = await supabase
     .from("records")
@@ -230,6 +230,7 @@ export async function ajustarStock(
   }
 
   await registrarMovimiento(supabase, registro.empresaId, stockDatasetId, producto, registro.tipo, delta, saldo, registro.userId, registro.motivo);
+  return saldo;
 }
 
 // Mueve `cantidad` unidades de un producto entre 2 módulos de Stock -- cada
@@ -264,6 +265,11 @@ export async function transferirStock(
 // `signo`: -1 para deshacer el efecto de este registro en vez de aplicarlo
 // (editar/eliminar, ver revertirStockDesdeRegistro) -- misma cuenta, signo
 // invertido, para no duplicar la lógica de qué cantidad corresponde.
+// Devuelve si ESTA venta (creación, signo=1) dejó algo en negativo --
+// "venta prometida"/backorder, ver lib/ventasPrometidas.ts -- o `null` si no
+// aplica (no es una venta, es una compra, o es el lado "deshacer" de una
+// edición/eliminación). El llamador (reglasAplicar.ts) solo toca el flag
+// `_venta_prometida` del registro cuando la respuesta no es `null`.
 export async function ajustarStockDesdeRegistro(
   supabase: SupabaseClient,
   empresaId: string,
@@ -271,20 +277,21 @@ export async function ajustarStockDesdeRegistro(
   datos: Record<string, unknown>,
   signo: 1 | -1 = 1,
   userId: string | null = null
-): Promise<void> {
+): Promise<boolean | null> {
   const tipoDelModulo = tipoModulo(columnas.map((c) => c.rol));
+  const esVentaAplicando = tipoDelModulo === "ventas" && signo === 1;
   // Un módulo "otro" (ej. Órdenes de servicio) también entra -- SOLO llega a
   // descontar algo si, más abajo, su Producto está enlazado específicamente
   // a un Menú (ver dispatchDescontarInsumosMenu -> datasetMenuDe). Para
   // cualquier otro "otro" (ej. Traslados, enlazado a un Stock real) esto es
   // un no-op seguro: datasetMenuDe exige que el destino tenga columna
   // "composicion", que un Stock normal nunca tiene.
-  if (tipoDelModulo !== "compras" && tipoDelModulo !== "ventas" && tipoDelModulo !== "otro") return;
+  if (tipoDelModulo !== "compras" && tipoDelModulo !== "ventas" && tipoDelModulo !== "otro") return null;
 
   const cProducto = columnas.find((c) => esRolProducto(c.rol));
-  if (!cProducto) return;
+  if (!cProducto) return null;
   const producto = datos[cProducto.key]?.toString().trim();
-  if (!producto) return;
+  if (!producto) return null;
 
   const cCantidad = columnas.find((c) => c.rol === "cantidad");
   const cantidadCruda = cCantidad ? Number(datos[cCantidad.key]) : NaN;
@@ -300,14 +307,14 @@ export async function ajustarStockDesdeRegistro(
     const stock = await datasetStockDe(supabase, empresaId, columnas);
     if (stock) {
       const tipo: TipoMovimientoStock = tipoDelModulo === "compras" ? "compra" : "venta";
-      await ajustarStock(supabase, stock.id, stock.claveProducto, producto, signo * (tipoDelModulo === "compras" ? cantidad : -cantidad), {
+      const saldo = await ajustarStock(supabase, stock.id, stock.claveProducto, producto, signo * (tipoDelModulo === "compras" ? cantidad : -cantidad), {
         empresaId,
         tipo,
         userId,
       });
-      return;
+      return esVentaAplicando ? (saldo !== null && saldo < 0) : null;
     }
-    if (tipoDelModulo === "compras") return; // comprar insumos sigue siendo directo a Stock, nunca "comprando" un ítem del Menú
+    if (tipoDelModulo === "compras") return null; // comprar insumos sigue siendo directo a Stock, nunca "comprando" un ítem del Menú
   }
 
   // Producto enlazado a un Menú (ventas sin Stock directo, o cualquier
@@ -331,7 +338,8 @@ export async function ajustarStockDesdeRegistro(
   // Automatizaciones -- `aplicarPlantilla` reconstruye la regla en su forma
   // canónica `ajustar_stock`, que sí pasa por acá.
   const recetaOverride = typeof datos._insumos_override === "string" ? datos._insumos_override : undefined;
-  await dispatchDescontarInsumosMenu(supabase, empresaId, columnas, producto, signo * cantidad, userId, recetaOverride);
+  const algunInsumoNegativo = await dispatchDescontarInsumosMenu(supabase, empresaId, columnas, producto, signo * cantidad, userId, recetaOverride);
+  return esVentaAplicando ? algunInsumoNegativo : null;
 }
 
 // Busca la fila del Menú para `producto`, lee su columna "composicion" (texto
@@ -350,9 +358,9 @@ async function dispatchDescontarInsumosMenu(
   // la del ítem del Menú. undefined = comportamiento de siempre (lee la
   // receta fija del Menú).
   recetaOverride?: string
-): Promise<void> {
+): Promise<boolean> {
   const menu = await datasetMenuDe(supabase, empresaId, columnasVenta);
-  if (!menu) return;
+  if (!menu) return false;
 
   let composicionTexto = recetaOverride ?? "";
   if (recetaOverride === undefined) {
@@ -365,22 +373,25 @@ async function dispatchDescontarInsumosMenu(
     composicionTexto = filaMenu ? String((filaMenu.data as Record<string, unknown>)[menu.claveComposicion] ?? "") : "";
   }
   const insumos = parsearReceta(composicionTexto);
-  if (insumos.length === 0) return; // ítem del Menú sin composición cargada: no descuenta nada (ver diseño, "opcional por ítem")
+  if (insumos.length === 0) return false; // ítem del Menú sin composición cargada: no descuenta nada (ver diseño, "opcional por ítem")
 
   const { data: datasets } = await supabase.from("datasets").select("id, columnas").eq("empresa_id", empresaId);
   const stockReal = (datasets ?? []).find((d) => esStock(d.columnas as Columna[]));
-  if (!stockReal) return;
+  if (!stockReal) return false;
   const cProductoStock = (stockReal.columnas as Columna[]).find((c) => c.rol === "producto");
-  if (!cProductoStock) return;
+  if (!cProductoStock) return false;
 
+  let algunoNegativo = false;
   for (const insumo of insumos) {
-    await ajustarStock(supabase, stockReal.id, cProductoStock.key, insumo.nombre, -unidadesVendidas * insumo.cantidad, {
+    const saldo = await ajustarStock(supabase, stockReal.id, cProductoStock.key, insumo.nombre, -unidadesVendidas * insumo.cantidad, {
       empresaId,
       tipo: "venta",
       userId,
       motivo: `Insumo de "${producto}" (Menú)`,
     });
+    if (saldo !== null && saldo < 0) algunoNegativo = true;
   }
+  return algunoNegativo;
 }
 
 // Botón "Fabricación" de un Menú/receta (ver CLAUDE.md, pedido para negocios
@@ -483,9 +494,10 @@ export async function revertirStockDesdeRegistro(
   datosViejos: Record<string, unknown>,
   datosNuevos?: Record<string, unknown>,
   userId: string | null = null
-): Promise<void> {
+): Promise<boolean | null> {
   await ajustarStockDesdeRegistro(supabase, empresaId, columnas, datosViejos, -1, userId);
-  if (datosNuevos) await ajustarStockDesdeRegistro(supabase, empresaId, columnas, datosNuevos, 1, userId);
+  if (datosNuevos) return ajustarStockDesdeRegistro(supabase, empresaId, columnas, datosNuevos, 1, userId);
+  return null; // eliminación: no hay "nueva" venta que marcar como prometida
 }
 
 // Editar o crear una fila A MANO en el propio módulo de Stock (no vía una venta

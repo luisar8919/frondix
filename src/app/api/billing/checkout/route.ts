@@ -13,6 +13,21 @@ export async function POST(req: NextRequest) {
   if (!empresaId || !token || !["tarjeta", "yape"].includes(metodo)) {
     return NextResponse.json({ error: "Faltan datos: empresaId, metodo (tarjeta|yape), token" }, { status: 400 });
   }
+
+  // Sin esto, cualquier cuenta logueada podía activar el plan pago de una
+  // empresa ajena pagando con su propia tarjeta/Yape (el empresaId ni siquiera
+  // es secreto, aparece en el link del catálogo público) -- mismo chequeo que
+  // ya usa /api/billing/activar-prueba.
+  const { data: miMembresia } = await supabase
+    .from("miembros")
+    .select("rol")
+    .eq("empresa_id", empresaId)
+    .eq("user_id", user.id)
+    .single();
+  if (!miMembresia || !["dueno", "admin"].includes(miMembresia.rol)) {
+    return NextResponse.json({ error: "No tienes permiso para cambiar el plan de esta empresa" }, { status: 403 });
+  }
+
   // El monto NUNCA sale de lo que mande el navegador -- siempre de esta tabla
   // fija, para que nadie pueda mandar un monto menor y pagar de menos.
   const montoCentimos = MONTO_CENTIMOS_POR_CICLO[ciclo === "anual" ? "anual" : "mensual"];

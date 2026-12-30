@@ -231,10 +231,22 @@ export async function aplicarReglasDesdeRegistro(
     if (regla.evento && !regla.evento.includes(evento)) continue;
 
     if (regla.accion.tipo === "ajustar_stock") {
+      let prometida: boolean | null = null;
       if (datosNuevos && !datosViejos) {
-        await ajustarStockDesdeRegistro(supabase, empresaId, columnas, datosNuevos, 1, userId);
+        prometida = await ajustarStockDesdeRegistro(supabase, empresaId, columnas, datosNuevos, 1, userId);
       } else if (datosViejos) {
-        await revertirStockDesdeRegistro(supabase, empresaId, columnas, datosViejos, datosNuevos, userId);
+        prometida = await revertirStockDesdeRegistro(supabase, empresaId, columnas, datosViejos, datosNuevos, userId);
+      }
+      // "Venta prometida" (backorder): esta venta dejó algo en negativo, ver
+      // lib/ventasPrometidas.ts -- se marca/desmarca en el propio registro,
+      // igual que cualquier otro campo que una regla mutó (ver datosFinal más
+      // abajo). `prometida === null` = no aplica (compra, eliminación, etc.),
+      // no toca el campo.
+      if (prometida !== null && datosNuevos && prometida !== !!datosNuevos._venta_prometida) {
+        if (!datosFinal) datosFinal = { ...datosNuevos };
+        if (prometida) datosFinal._venta_prometida = true;
+        else delete datosFinal._venta_prometida;
+        huboMutacion = true;
       }
       continue;
     }

@@ -43,6 +43,7 @@ export default function EmpresaPage() {
 
   const [telegramChatId, setTelegramChatId] = useState<string | null>(null);
   const [desconectandoTelegram, setDesconectandoTelegram] = useState(false);
+  const [generandoCodigoTelegram, setGenerandoCodigoTelegram] = useState(false);
 
   const [smtpHost, setSmtpHost] = useState("");
   const [smtpPort, setSmtpPort] = useState("587");
@@ -440,14 +441,24 @@ export default function EmpresaPage() {
               <p className="suave pequeno" style={{ marginBottom: 14 }}>
                 Recibe las mismas alertas que por WhatsApp (clientes inactivos, etc.) directo en Telegram.
               </p>
-              <a
-                href={`https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME}?start=${empresaId}`}
-                target="_blank"
-                rel="noreferrer"
+              <button
+                type="button"
                 className="btn btn-primario"
+                disabled={generandoCodigoTelegram}
+                onClick={async () => {
+                  // Abrir la pestaña ANTES del await: si no, el navegador bloquea el
+                  // popup por no venir de forma síncrona del click.
+                  const pestana = window.open("", "_blank");
+                  setGenerandoCodigoTelegram(true);
+                  const res = await fetch("/api/telegram/generar-codigo", { method: "POST" });
+                  const body = await res.json();
+                  setGenerandoCodigoTelegram(false);
+                  if (!res.ok || !body.token) return pestana?.close();
+                  if (pestana) pestana.location.href = `https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME}?start=${body.token}`;
+                }}
               >
-                Conectar con Telegram
-              </a>
+                {generandoCodigoTelegram ? "Generando código..." : "Conectar con Telegram"}
+              </button>
             </>
           ) : (
             <p className="suave pequeno">Todavía no está disponible.</p>

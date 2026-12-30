@@ -16,6 +16,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Faltan datos: empresaId, subscriptionId" }, { status: 400 });
   }
 
+  // Sin esto, cualquier cuenta logueada podía activar el plan pago de una
+  // empresa ajena (el empresaId ni siquiera es secreto, aparece en el link
+  // del catálogo público) -- mismo chequeo que ya usa /api/billing/activar-prueba.
+  const { data: miMembresia } = await supabase
+    .from("miembros")
+    .select("rol")
+    .eq("empresa_id", empresaId)
+    .eq("user_id", user.id)
+    .single();
+  if (!miMembresia || !["dueno", "admin"].includes(miMembresia.rol)) {
+    return NextResponse.json({ error: "No tienes permiso para cambiar el plan de esta empresa" }, { status: 403 });
+  }
+
   try {
     const { activa } = await estadoSuscripcionPaypal(subscriptionId);
     if (!activa) return NextResponse.json({ error: "PayPal no confirma la suscripción como activa todavía" }, { status: 402 });
