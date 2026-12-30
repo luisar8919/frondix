@@ -8,7 +8,6 @@ import { crearClienteBrowser } from "@/lib/supabase/client";
 import { empresaDelUsuario } from "@/lib/sesion";
 import { tipoModulo, type TipoModulo } from "@/lib/roles";
 import { esStock } from "@/lib/stock";
-import { plantillaVentas, plantillaStock } from "@/lib/plantillasModulo";
 import { recortarMesesSinDatos } from "@/lib/reportes";
 import { formatearMonto } from "@/lib/moneda";
 import type { Columna } from "@/lib/excel-parser";
@@ -55,11 +54,14 @@ export default function CategoriaMovimientos({ tipo }: { tipo: TipoModulo }) {
   const [nombreTabla, setNombreTabla] = useState("");
   const [errorTabla, setErrorTabla] = useState<string | null>(null);
   const [enviandoTabla, setEnviandoTabla] = useState(false);
-  // A qué Stock asociar el Punto de Venta de esta tabla nueva (solo aplica si
-  // tipo==="ventas"): "" automático, "nuevo" crea un Stock vacío junto con
-  // esta tabla, o el id de un Stock ya existente de la empresa.
+  // Paso propio DESPUÉS de crear una tabla de Ventas: a qué Stock asociar el
+  // Punto de Venta -- se pregunta ya con la tabla creada, para que la lista
+  // de Stocks refleje la realidad (ver mismo patrón en modulos/nuevo/page.tsx).
+  const [pasoStockTabla, setPasoStockTabla] = useState(false);
+  const [datasetVentasCreadoId, setDatasetVentasCreadoId] = useState<string | null>(null);
+  const [stocksParaElegir, setStocksParaElegir] = useState<{ id: string; nombre: string }[]>([]);
   const [stockElegido, setStockElegido] = useState("");
-  const [stocksExistentes, setStocksExistentes] = useState<{ id: string; nombre: string }[]>([]);
+  const [aplicandoStock, setAplicandoStock] = useState(false);
 
   async function cargar() {
     const supabase = crearClienteBrowser();
@@ -72,7 +74,6 @@ export default function CategoriaMovimientos({ tipo }: { tipo: TipoModulo }) {
 
     const { data: datasets } = await supabase.from("datasets").select("id, nombre, columnas, moneda").eq("empresa_id", sesion.empresaId);
     const delTipo = (datasets ?? []).filter((d) => tipoModulo((d.columnas as Columna[]).map((c) => c.rol), d.nombre) === tipo);
-    setStocksExistentes((datasets ?? []).filter((d) => esStock(d.columnas as Columna[])).map((d) => ({ id: d.id as string, nombre: d.nombre as string })));
 
     const resReportes = await fetch("/api/reportes");
     const bodyReportes = await resReportes.json();
@@ -112,24 +113,52 @@ export default function CategoriaMovimientos({ tipo }: { tipo: TipoModulo }) {
     if (!empresaId) return;
     setErrorTabla(null);
     setEnviandoTabla(true);
-    // "nuevo" (solo tiene sentido en Ventas) crea el Stock junto con la tabla
-    // en el mismo request, vía el formato "modulos" -- el formato corto
-    // tipo/nombre no admite 2 módulos a la vez.
-    const body =
-      tipo === "ventas" && stockElegido === "nuevo"
-        ? { empresaId, modulos: [{ nombre: nombreTabla || "Ventas", columnas: plantillaVentas(), plantilla: null }, { nombre: "Stock", columnas: plantillaStock(), plantilla: null }] }
-        : { empresaId, tipo, nombre: nombreTabla, stockDatasetId: tipo === "ventas" && stockElegido ? stockElegido : undefined };
     const res = await fetch("/api/datasets/crear", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ empresaId, tipo, nombre: nombreTabla }),
     });
     const respuesta = await res.json();
     setEnviandoTabla(false);
     if (!res.ok) return setErrorTabla(respuesta.error ?? "No se pudo crear la tabla");
-    setCreandoTabla(false);
     setNombreTabla("");
-    setStockElegido("");
+
+    if (tipo === "ventas" && respuesta.dataset?.id) {
+      const supabase = crearClienteBrowser();
+      const { data: datasetsCrudos } = await supabase.from("datasets").select("id, nombre, columnas").eq("empresa_id", empresaId);
+      const stocks = (datasetsCrudos ?? [])
+        .filter((d) => esStock(d.columnas as Columna[]))
+        .map((d) => ({ id: d.id as string, nombre: d.nombre as string }));
+      setDatasetVentasCreadoId(respuesta.dataset.id);
+      setStocksParaElegir(stocks);
+      setStockElegido("");
+      setPasoStockTabla(true);
+    } else {
+      setCreandoTabla(false);
+      setCargando(true);
+      cargar();
+    }
+  }
+
+  // Reusa el mismo endpoint genérico que "Enlaces" (EnlacesTabla.tsx) -- no
+  // hace falta uno nuevo, solo le mandamos el enlace de la columna Producto.
+  async function continuarDesdePasoStockTabla() {
+    if (datasetVentasCreadoId && stockElegido) {
+      setAplicandoStock(true);
+      try {
+        await fetch(`/api/datasets/${datasetVentasCreadoId}/enlaces`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enlaces: { producto: { datasetId: stockElegido, columnaKey: "producto" } } }),
+        });
+      } catch {
+        // mejor esfuerzo: si falla, siempre se puede corregir después desde "Enlaces".
+      } finally {
+        setAplicandoStock(false);
+      }
+    }
+    setPasoStockTabla(false);
+    setCreandoTabla(false);
     setCargando(true);
     cargar();
   }
@@ -175,7 +204,7 @@ export default function CategoriaMovimientos({ tipo }: { tipo: TipoModulo }) {
         </button>
       )}
 
-      {creandoTabla && (
+      {creandoTabla && !pasoStockTabla && (
         <form onSubmit={crearTabla} className="tarjeta" style={{ marginBottom: 20, maxWidth: 420 }}>
           <h3 style={{ marginTop: 0 }}>Nueva tabla de {titulo}</h3>
           <p className="suave pequeno" style={{ marginBottom: 10 }}>
@@ -188,16 +217,6 @@ export default function CategoriaMovimientos({ tipo }: { tipo: TipoModulo }) {
             <label htmlFor="nombre-tabla">Nombre (opcional)</label>
             <input id="nombre-tabla" value={nombreTabla} onChange={(e) => setNombreTabla(e.target.value)} placeholder={titulo} />
           </div>
-          {tipo === "ventas" && (
-            <div className="campo" style={{ marginBottom: 10 }}>
-              <label htmlFor="stock-elegido-tabla">¿A qué Stock asocias el Punto de Venta para descontar al vender?</label>
-              <select id="stock-elegido-tabla" value={stockElegido} onChange={(e) => setStockElegido(e.target.value)}>
-                <option value="">Automático (recomendado)</option>
-                {stocksExistentes.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
-                <option value="nuevo">Crear un Stock nuevo</option>
-              </select>
-            </div>
-          )}
           {errorTabla && <p className="alerta alerta-error" role="alert">{errorTabla}</p>}
           <div style={{ display: "flex", gap: 8 }}>
             <button type="submit" className="btn btn-primario" disabled={enviandoTabla}>
@@ -208,6 +227,26 @@ export default function CategoriaMovimientos({ tipo }: { tipo: TipoModulo }) {
             </button>
           </div>
         </form>
+      )}
+
+      {pasoStockTabla && (
+        <div className="tarjeta" style={{ marginBottom: 20, maxWidth: 420 }}>
+          <h3 style={{ marginTop: 0 }}>Punto de Venta</h3>
+          <p className="suave pequeno" style={{ marginBottom: 10 }}>
+            ¿A qué Stock asocias el Punto de Venta para descontar al vender? Si no eliges ninguno, se queda con el
+            automático de siempre (puedes cambiarlo cuando quieras desde &quot;Enlaces&quot;).
+          </p>
+          <div className="campo" style={{ marginBottom: 10 }}>
+            <label htmlFor="stock-elegido-tabla">Stock</label>
+            <select id="stock-elegido-tabla" value={stockElegido} onChange={(e) => setStockElegido(e.target.value)}>
+              <option value="">Dejar como está (recomendado)</option>
+              {stocksParaElegir.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
+            </select>
+          </div>
+          <button type="button" className="btn btn-primario" onClick={continuarDesdePasoStockTabla} disabled={aplicandoStock}>
+            {aplicandoStock ? "Guardando..." : "Continuar"}
+          </button>
+        </div>
       )}
 
       {modulos.map((m) => {

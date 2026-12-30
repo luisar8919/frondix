@@ -97,18 +97,22 @@ function NuevoModuloForm() {
   // pantalla aparte con un único "Continuar" propio, no una fila más dentro
   // del checklist.
   const [tipoNegocioRespondido, setTipoNegocioRespondido] = useState(false);
-  // A qué Stock asociar el Punto de Venta cuando este lote crea Ventas: ""
-  // (automático, el de siempre: el primer Stock que encuentre, o crea un
-  // catálogo de Servicios si no hay ninguno), "nuevo" (crear un Stock vacío
-  // junto con Ventas), o el id de un Stock ya existente de la empresa.
-  const [stockElegido, setStockElegido] = useState("");
-  const [stocksExistentes, setStocksExistentes] = useState<{ id: string; nombre: string }[]>([]);
   // Paso final, solo en modo lote (llegando del onboarding): la estructura ya
   // quedó creada, ahora se pregunta por el Excel -- nunca antes, para que la
   // primera pregunta real sea sobre el negocio, no sobre un archivo.
   const [pasoDatos, setPasoDatos] = useState(false);
   const [datasetIdsCreados, setDatasetIdsCreados] = useState<string[]>([]);
   const [generandoMuestra, setGenerandoMuestra] = useState(false);
+  // Paso propio ENTRE crear los módulos y pasoDatos, solo si este lote creó
+  // Ventas: a qué Stock asociar el Punto de Venta para descontar al vender.
+  // Se pregunta DESPUÉS de crear (no antes, como un principio) para que la
+  // lista de Stocks ya refleje la realidad -- incluido un Stock que este
+  // mismo lote acabe de crear junto con Ventas.
+  const [pasoStock, setPasoStock] = useState(false);
+  const [datasetVentasId, setDatasetVentasId] = useState<string | null>(null);
+  const [stocksParaElegir, setStocksParaElegir] = useState<{ id: string; nombre: string }[]>([]);
+  const [stockElegido, setStockElegido] = useState("");
+  const [aplicandoStock, setAplicandoStock] = useState(false);
 
   // Solo al montar: quién es la empresa y si tiene plan activo -- no depende
   // de qué rubro esté elegido, así que no hace falta repetirlo si el usuario
@@ -143,8 +147,6 @@ function NuevoModuloForm() {
         stock: datasets.some((d) => esStock(d.columnas)),
       };
       setExistentes(ex);
-      setStocksExistentes(datasets.filter((d) => esStock(d.columnas)).map((d) => ({ id: d.id, nombre: d.nombre })));
-      setStockElegido("");
       const inicial: Record<string, boolean> = {
         ventas: !ex.ventas && categoria.ventasPorDefecto,
         compras: !ex.compras && categoria.comprasPorDefecto,
@@ -254,11 +256,7 @@ function NuevoModuloForm() {
       modulos.push({ nombre: "Ventas", columnas: columnasVentas, plantilla: null, reglas: reglasVentas, usaMesas: !!seleccionLote.usa_mesas_ventas });
     }
     if (seleccionLote.compras) modulos.push({ nombre: "Compras", columnas: seleccionLote.fiado_compras ? [...plantillaCompras(), COLUMNA_SALDO_PENDIENTE] : plantillaCompras(), plantilla: null });
-    // "nuevo" en el selector de Stock equivale a tildar Stock, aunque el
-    // checklist no lo haya tildado (ej. una categoría de servicios que no
-    // ofrece Stock por defecto, pero el usuario SÍ quiere uno para su Punto
-    // de Venta de Ventas).
-    if (seleccionLote.stock || (seleccionLote.ventas && stockElegido === "nuevo")) {
+    if (seleccionLote.stock) {
       const columnasStock = [...plantillaStock(), ...(seleccionLote.fecha_vencimiento_stock ? [COLUMNA_FECHA_VENCIMIENTO_STOCK] : [])];
       modulos.push({ nombre: "Stock", columnas: columnasStock, plantilla: null });
     }
@@ -268,22 +266,59 @@ function NuevoModuloForm() {
     }
 
     try {
-      const stockDatasetId = seleccionLote.ventas && stockElegido !== "" && stockElegido !== "nuevo" ? stockElegido : undefined;
       const res = await fetch("/api/datasets/crear", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ empresaId, modulos, stockDatasetId }),
+        body: JSON.stringify({ empresaId, modulos }),
       });
       const body = await res.json();
       if (!res.ok) return setError(body.error ?? "No se pudieron crear los módulos");
       router.refresh(); // el layout (desplegable "Módulos") quedaría desactualizado si no
-      setDatasetIdsCreados((body.datasets as { id: string }[]).map((d) => d.id));
-      setPasoDatos(true);
+      const creados = body.datasets as { id: string; nombre: string }[];
+      setDatasetIdsCreados(creados.map((d) => d.id));
+
+      const ventasCreado = creados.find((d) => d.nombre === "Ventas");
+      if (ventasCreado) {
+        const supabase = crearClienteBrowser();
+        const { data: datasetsCrudos } = await supabase.from("datasets").select("id, nombre, columnas").eq("empresa_id", empresaId);
+        const stocks = (datasetsCrudos ?? [])
+          .filter((d) => esStock(d.columnas as Columna[]))
+          .map((d) => ({ id: d.id as string, nombre: d.nombre as string }));
+        setDatasetVentasId(ventasCreado.id);
+        setStocksParaElegir(stocks);
+        setStockElegido("");
+        setPasoStock(true);
+      } else {
+        setPasoDatos(true);
+      }
     } catch {
       setError("No se pudo conectar con el servidor. Revisa tu conexión e intenta de nuevo.");
     } finally {
       setCreandoLote(false);
     }
+  }
+
+  // Reusa el mismo endpoint genérico que "Enlaces" (EnlacesTabla.tsx) -- no
+  // hace falta uno nuevo, solo le mandamos el enlace de la columna Producto.
+  async function continuarDesdePasoStock() {
+    if (datasetVentasId && stockElegido) {
+      setAplicandoStock(true);
+      try {
+        await fetch(`/api/datasets/${datasetVentasId}/enlaces`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enlaces: { producto: { datasetId: stockElegido, columnaKey: "producto" } } }),
+        });
+      } catch {
+        // mejor esfuerzo: si falla, el módulo ya quedó creado y enlazado al
+        // automático de siempre -- siempre se puede corregir después desde
+        // "Enlaces", no vale la pena bloquear el resto del flujo por esto.
+      } finally {
+        setAplicandoStock(false);
+      }
+    }
+    setPasoStock(false);
+    setPasoDatos(true);
   }
 
   function irASubirExcel() {
@@ -463,16 +498,6 @@ function NuevoModuloForm() {
               <span>{PREGUNTA_USA_MESAS_VENTAS}</span>
             </label>
           )}
-          {!existentes?.ventas && (
-            <div className="campo" style={{ padding: "10px 0" }}>
-              <label htmlFor="stock-elegido">¿A qué Stock asocias el Punto de Venta para descontar al vender?</label>
-              <select id="stock-elegido" value={stockElegido} onChange={(e) => setStockElegido(e.target.value)}>
-                <option value="">Automático (recomendado)</option>
-                {stocksExistentes.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
-                <option value="nuevo">Crear un Stock nuevo</option>
-              </select>
-            </div>
-          )}
           {(PREGUNTAS_POR_CATEGORIA[categoria.clave] ?? [])
             .filter((p) => !p.dependeDe || seleccionLote[p.dependeDe])
             .map((p) => (
@@ -575,6 +600,28 @@ function NuevoModuloForm() {
                     ) && planActivo === false
                     ? "Activar prueba gratis y crear"
                     : `Crear ${Object.entries(seleccionLote).filter(([clave, marcado]) => marcado && !CLAVES_LOTE_NO_SON_MODULO.has(clave)).length} módulo(s)`}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {pasoStock && (
+        <div className="tarjeta" style={{ maxWidth: 560 }}>
+          <h2 style={{ fontSize: 20, marginTop: 0 }}>Punto de Venta</h2>
+          <p className="suave pequeno">
+            ¿A qué Stock asocias el Punto de Venta para descontar al vender? Si no eliges ninguno, se queda con el
+            automático de siempre (puedes cambiarlo cuando quieras desde &quot;Enlaces&quot;).
+          </p>
+          <div className="campo">
+            <label htmlFor="stock-elegido">Stock</label>
+            <select id="stock-elegido" value={stockElegido} onChange={(e) => setStockElegido(e.target.value)}>
+              <option value="">Dejar como está (recomendado)</option>
+              {stocksParaElegir.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
+            </select>
+          </div>
+          <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
+            <button type="button" className="btn btn-primario" onClick={continuarDesdePasoStock} disabled={aplicandoStock}>
+              {aplicandoStock ? "Guardando..." : "Continuar"}
             </button>
           </div>
         </div>
