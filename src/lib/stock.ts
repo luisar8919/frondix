@@ -257,6 +257,79 @@ export async function transferirStock(
   });
 }
 
+// Chequeo de SOLO LECTURA (no ajusta nada) antes de guardar una venta -- ver
+// records/[datasetId]/route.ts, POST, llamado solo si la regla ajustar_stock
+// está activa y SIN permitirSinStock. `null` = alcanza, o no hay Stock/Menú
+// enlazado (nada que bloquear); string = mensaje de qué falta, la venta no se
+// guarda. Mismo criterio de _insumos_override que ajustarStockDesdeRegistro:
+// si el Punto de Venta ya sacó un insumo de la receta para ESTA venta
+// puntual, ese insumo faltante deja de contar.
+export async function stockAlcanzaParaVenta(
+  supabase: SupabaseClient,
+  empresaId: string,
+  columnas: Columna[],
+  datos: Record<string, unknown>
+): Promise<string | null> {
+  if (tipoModulo(columnas.map((c) => c.rol)) !== "ventas") return null;
+
+  const cProducto = columnas.find((c) => esRolProducto(c.rol));
+  if (!cProducto) return null;
+  const producto = datos[cProducto.key]?.toString().trim();
+  if (!producto) return null;
+
+  const cCantidad = columnas.find((c) => c.rol === "cantidad");
+  const cantidadCruda = cCantidad ? Number(datos[cCantidad.key]) : NaN;
+  const cantidad = Number.isFinite(cantidadCruda) && cantidadCruda > 0 ? cantidadCruda : 1;
+
+  const stock = await datasetStockDe(supabase, empresaId, columnas);
+  if (stock) {
+    const { data: fila } = await supabase
+      .from("records")
+      .select("data")
+      .eq("dataset_id", stock.id)
+      .eq(`data->>${stock.claveProducto}`, producto)
+      .maybeSingle();
+    const actual = fila ? Number((fila.data as Record<string, unknown>).cantidad) || 0 : 0;
+    return actual >= cantidad ? null : `No hay stock suficiente de "${producto}" (quedan ${actual}, se intentan vender ${cantidad}).`;
+  }
+
+  // Producto enlazado a un Menú: chequea CADA insumo de la receta real para
+  // esta venta (override si lo trae, si no la fija del ítem del Menú).
+  const menu = await datasetMenuDe(supabase, empresaId, columnas);
+  if (!menu) return null; // Producto sin enlazar a nada rastreable: nada que bloquear
+
+  let composicionTexto = typeof datos._insumos_override === "string" ? datos._insumos_override : undefined;
+  if (composicionTexto === undefined) {
+    const { data: filaMenu } = await supabase
+      .from("records")
+      .select("data")
+      .eq("dataset_id", menu.id)
+      .eq(`data->>${menu.claveProducto}`, producto)
+      .maybeSingle();
+    composicionTexto = filaMenu ? String((filaMenu.data as Record<string, unknown>)[menu.claveComposicion] ?? "") : "";
+  }
+  const insumos = parsearReceta(composicionTexto);
+  if (insumos.length === 0) return null; // ítem sin receta cargada: nada que bloquear
+
+  const { data: datasets } = await supabase.from("datasets").select("id, columnas").eq("empresa_id", empresaId);
+  const stockReal = (datasets ?? []).find((d) => esStock(d.columnas as Columna[]));
+  if (!stockReal) return null;
+  const cProductoStock = (stockReal.columnas as Columna[]).find((c) => c.rol === "producto");
+  if (!cProductoStock) return null;
+
+  const { data: filasStock } = await supabase.from("records").select("data").eq("dataset_id", stockReal.id);
+  const cantidadesInsumos: Record<string, number> = {};
+  for (const f of filasStock ?? []) {
+    const d = f.data as Record<string, unknown>;
+    const nombre = String(d[cProductoStock.key] ?? "").trim();
+    if (nombre) cantidadesInsumos[nombre] = Number(d.cantidad) || 0;
+  }
+  if (insumosAlcanzan(composicionTexto, cantidadesInsumos, cantidad)) return null;
+
+  const faltante = insumos.find((i) => (cantidadesInsumos[i.nombre] ?? 0) < i.cantidad * cantidad);
+  return `No hay suficiente "${faltante?.nombre}" en stock para preparar ${cantidad} de "${producto}".`;
+}
+
 // Si `columnas` (de un dataset recién escrito) clasifica como ventas o
 // compras y tiene columna de Producto, busca su Stock enlazado y lo ajusta:
 // +cantidad si es compra, -cantidad si es venta (1 por defecto si el

@@ -72,7 +72,15 @@ export type Condicion =
 export type Accion =
   | { tipo: "excluir_de_reportes" }
   | { tipo: "cambiar_estado"; columnaKey: string; valor: string }
-  | { tipo: "ajustar_stock" } // reusa stock.ts tal cual -- ver comentario en reglasAplicar.ts
+  // reusa stock.ts tal cual -- ver comentario en reglasAplicar.ts. Por
+  // defecto (permitirSinStock ausente/false) una venta que dejaría el Stock o
+  // algún insumo en negativo se BLOQUEA antes de guardarse (ver
+  // stockAlcanzaParaVenta en stock.ts, llamado desde records/[datasetId]
+  // ANTES del insert -- único caso donde una regla puede impedir que el
+  // registro se cree, el resto son "mejor esfuerzo" después de guardar).
+  // `permitirSinStock: true` vuelve al comportamiento de antes: la venta se
+  // guarda igual y queda marcada "_venta_prometida" (ver ventasPrometidas.ts).
+  | { tipo: "ajustar_stock"; permitirSinStock?: boolean }
   // Activa el seguimiento (misma tabla y mecanismo que el checkbox manual de
   // /dashboard/seguimiento) para el cliente del campo rol "cliente" de este
   // registro -- el cron ya existente (api/cron/seguimiento-push) se encarga

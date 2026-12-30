@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { crearClienteServidor } from "@/lib/supabase/server";
 import { validarEnlaces } from "@/lib/dependientes";
 import { claveValida } from "@/lib/enlaces";
-import { registrarAjusteManual } from "@/lib/stock";
+import { registrarAjusteManual, stockAlcanzaParaVenta } from "@/lib/stock";
 import { aplicarReglasDesdeRegistro } from "@/lib/reglasAplicar";
 import type { Regla } from "@/lib/reglas";
 import { validarCamposRegistro, tipoModulo, esRolProducto } from "@/lib/roles";
@@ -176,6 +176,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ dat
 
   const choqueAgenda = await encontrarChoqueAgenda(supabase, datasetId, columnas, body);
   if (choqueAgenda) return NextResponse.json({ error: choqueAgenda }, { status: 422 });
+
+  // Único chequeo de reglas que puede IMPEDIR que el registro se cree (el
+  // resto de reglasAplicar.ts corre después del insert, "mejor esfuerzo") --
+  // ver permitirSinStock en reglas.ts. Sin esta regla activa, o con
+  // permitirSinStock, la venta se guarda igual (comportamiento de siempre).
+  const reglaStock = ((dataset.reglas as Regla[]) ?? []).find((r) => r.activa && r.accion.tipo === "ajustar_stock");
+  if (reglaStock && reglaStock.accion.tipo === "ajustar_stock" && !reglaStock.accion.permitirSinStock) {
+    const faltante = await stockAlcanzaParaVenta(supabase, dataset.empresa_id, columnas, body);
+    if (faltante) return NextResponse.json({ error: faltante }, { status: 422 });
+  }
 
   const { data, error } = await supabase
     .from("records")

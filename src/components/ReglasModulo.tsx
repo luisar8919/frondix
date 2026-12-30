@@ -613,7 +613,9 @@ export default function ReglasModulo({
                 );
               })()}
 
-              {r.accion.tipo === "ajustar_stock" && ajustarStockInfo && (
+              {r.accion.tipo === "ajustar_stock" && ajustarStockInfo && (() => {
+                const accionStock = r.accion;
+                return (
                 <>
                   <select disabled aria-label="Acción (fija)">
                     <option>{ajustarStockInfo.tipoModulo === "compras" ? "Sumar a" : "Restar de"}</option>
@@ -625,8 +627,23 @@ export default function ReglasModulo({
                   <p className="ayuda" style={{ margin: "4px 0 0", width: "100%" }}>
                     Fija: busca el producto exacto de cada venta/compra en el Stock enlazado, no un valor configurable como las demás reglas.
                   </p>
+                  {ajustarStockInfo.tipoModulo === "ventas" && (
+                    <label style={{ display: "flex", gap: 10, alignItems: "flex-start", width: "100%", marginTop: 8 }}>
+                      <input
+                        type="checkbox"
+                        checked={!!accionStock.permitirSinStock}
+                        onChange={(e) => cambiarRegla(i, { accion: { ...accionStock, permitirSinStock: e.target.checked } })}
+                        style={{ marginTop: 3 }}
+                      />
+                      <span className="suave pequeno">
+                        🧾 Permitir vender sin stock suficiente (queda anotada como &quot;Venta prometida&quot; en el Inicio hasta
+                        que la resuelvas). Sin marcar esto, Frondix no deja registrar la venta si no alcanza.
+                      </span>
+                    </label>
+                  )}
                 </>
-              )}
+                );
+              })()}
             </div>
             </div>
             <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
