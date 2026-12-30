@@ -97,6 +97,12 @@ function NuevoModuloForm() {
   // pantalla aparte con un único "Continuar" propio, no una fila más dentro
   // del checklist.
   const [tipoNegocioRespondido, setTipoNegocioRespondido] = useState(false);
+  // A qué Stock asociar el Punto de Venta cuando este lote crea Ventas: ""
+  // (automático, el de siempre: el primer Stock que encuentre, o crea un
+  // catálogo de Servicios si no hay ninguno), "nuevo" (crear un Stock vacío
+  // junto con Ventas), o el id de un Stock ya existente de la empresa.
+  const [stockElegido, setStockElegido] = useState("");
+  const [stocksExistentes, setStocksExistentes] = useState<{ id: string; nombre: string }[]>([]);
   // Paso final, solo en modo lote (llegando del onboarding): la estructura ya
   // quedó creada, ahora se pregunta por el Excel -- nunca antes, para que la
   // primera pregunta real sea sobre el negocio, no sobre un archivo.
@@ -128,8 +134,8 @@ function NuevoModuloForm() {
     (async () => {
       // Para no duplicar Ventas/Compras/Stock si el Excel (o una sesión
       // anterior) ya los creó -- el lote recomendado solo ofrece lo que falta.
-      const { data: datasetsCrudos } = await supabase.from("datasets").select("nombre, columnas").eq("empresa_id", empresaId);
-      const datasets = (datasetsCrudos ?? []).map((d) => ({ nombre: d.nombre, columnas: d.columnas as Columna[] }));
+      const { data: datasetsCrudos } = await supabase.from("datasets").select("id, nombre, columnas").eq("empresa_id", empresaId);
+      const datasets = (datasetsCrudos ?? []).map((d) => ({ id: d.id as string, nombre: d.nombre, columnas: d.columnas as Columna[] }));
       const tipos = datasets.map((d) => tipoModulo(d.columnas.map((c) => c.rol), d.nombre));
       const ex = {
         ventas: tipos.includes("ventas"),
@@ -137,6 +143,8 @@ function NuevoModuloForm() {
         stock: datasets.some((d) => esStock(d.columnas)),
       };
       setExistentes(ex);
+      setStocksExistentes(datasets.filter((d) => esStock(d.columnas)).map((d) => ({ id: d.id, nombre: d.nombre })));
+      setStockElegido("");
       const inicial: Record<string, boolean> = {
         ventas: !ex.ventas && categoria.ventasPorDefecto,
         compras: !ex.compras && categoria.comprasPorDefecto,
@@ -246,7 +254,11 @@ function NuevoModuloForm() {
       modulos.push({ nombre: "Ventas", columnas: columnasVentas, plantilla: null, reglas: reglasVentas, usaMesas: !!seleccionLote.usa_mesas_ventas });
     }
     if (seleccionLote.compras) modulos.push({ nombre: "Compras", columnas: seleccionLote.fiado_compras ? [...plantillaCompras(), COLUMNA_SALDO_PENDIENTE] : plantillaCompras(), plantilla: null });
-    if (seleccionLote.stock) {
+    // "nuevo" en el selector de Stock equivale a tildar Stock, aunque el
+    // checklist no lo haya tildado (ej. una categoría de servicios que no
+    // ofrece Stock por defecto, pero el usuario SÍ quiere uno para su Punto
+    // de Venta de Ventas).
+    if (seleccionLote.stock || (seleccionLote.ventas && stockElegido === "nuevo")) {
       const columnasStock = [...plantillaStock(), ...(seleccionLote.fecha_vencimiento_stock ? [COLUMNA_FECHA_VENCIMIENTO_STOCK] : [])];
       modulos.push({ nombre: "Stock", columnas: columnasStock, plantilla: null });
     }
@@ -256,10 +268,11 @@ function NuevoModuloForm() {
     }
 
     try {
+      const stockDatasetId = seleccionLote.ventas && stockElegido !== "" && stockElegido !== "nuevo" ? stockElegido : undefined;
       const res = await fetch("/api/datasets/crear", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ empresaId, modulos }),
+        body: JSON.stringify({ empresaId, modulos, stockDatasetId }),
       });
       const body = await res.json();
       if (!res.ok) return setError(body.error ?? "No se pudieron crear los módulos");
@@ -449,6 +462,16 @@ function NuevoModuloForm() {
               <input type="checkbox" checked={!!seleccionLote.usa_mesas_ventas} onChange={(e) => setSeleccionLote((s) => ({ ...s, usa_mesas_ventas: e.target.checked }))} style={{ marginTop: 3 }} />
               <span>{PREGUNTA_USA_MESAS_VENTAS}</span>
             </label>
+          )}
+          {!existentes?.ventas && (
+            <div className="campo" style={{ padding: "10px 0" }}>
+              <label htmlFor="stock-elegido">¿A qué Stock asocias el Punto de Venta para descontar al vender?</label>
+              <select id="stock-elegido" value={stockElegido} onChange={(e) => setStockElegido(e.target.value)}>
+                <option value="">Automático (recomendado)</option>
+                {stocksExistentes.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
+                <option value="nuevo">Crear un Stock nuevo</option>
+              </select>
+            </div>
           )}
           {(PREGUNTAS_POR_CATEGORIA[categoria.clave] ?? [])
             .filter((p) => !p.dependeDe || seleccionLote[p.dependeDe])

@@ -7,6 +7,8 @@ import DynamicForm from "@/components/DynamicForm";
 import { crearClienteBrowser } from "@/lib/supabase/client";
 import { empresaDelUsuario } from "@/lib/sesion";
 import { tipoModulo, type TipoModulo } from "@/lib/roles";
+import { esStock } from "@/lib/stock";
+import { plantillaVentas, plantillaStock } from "@/lib/plantillasModulo";
 import { recortarMesesSinDatos } from "@/lib/reportes";
 import { formatearMonto } from "@/lib/moneda";
 import type { Columna } from "@/lib/excel-parser";
@@ -53,6 +55,11 @@ export default function CategoriaMovimientos({ tipo }: { tipo: TipoModulo }) {
   const [nombreTabla, setNombreTabla] = useState("");
   const [errorTabla, setErrorTabla] = useState<string | null>(null);
   const [enviandoTabla, setEnviandoTabla] = useState(false);
+  // A qué Stock asociar el Punto de Venta de esta tabla nueva (solo aplica si
+  // tipo==="ventas"): "" automático, "nuevo" crea un Stock vacío junto con
+  // esta tabla, o el id de un Stock ya existente de la empresa.
+  const [stockElegido, setStockElegido] = useState("");
+  const [stocksExistentes, setStocksExistentes] = useState<{ id: string; nombre: string }[]>([]);
 
   async function cargar() {
     const supabase = crearClienteBrowser();
@@ -65,6 +72,7 @@ export default function CategoriaMovimientos({ tipo }: { tipo: TipoModulo }) {
 
     const { data: datasets } = await supabase.from("datasets").select("id, nombre, columnas, moneda").eq("empresa_id", sesion.empresaId);
     const delTipo = (datasets ?? []).filter((d) => tipoModulo((d.columnas as Columna[]).map((c) => c.rol), d.nombre) === tipo);
+    setStocksExistentes((datasets ?? []).filter((d) => esStock(d.columnas as Columna[])).map((d) => ({ id: d.id as string, nombre: d.nombre as string })));
 
     const resReportes = await fetch("/api/reportes");
     const bodyReportes = await resReportes.json();
@@ -104,16 +112,24 @@ export default function CategoriaMovimientos({ tipo }: { tipo: TipoModulo }) {
     if (!empresaId) return;
     setErrorTabla(null);
     setEnviandoTabla(true);
+    // "nuevo" (solo tiene sentido en Ventas) crea el Stock junto con la tabla
+    // en el mismo request, vía el formato "modulos" -- el formato corto
+    // tipo/nombre no admite 2 módulos a la vez.
+    const body =
+      tipo === "ventas" && stockElegido === "nuevo"
+        ? { empresaId, modulos: [{ nombre: nombreTabla || "Ventas", columnas: plantillaVentas(), plantilla: null }, { nombre: "Stock", columnas: plantillaStock(), plantilla: null }] }
+        : { empresaId, tipo, nombre: nombreTabla, stockDatasetId: tipo === "ventas" && stockElegido ? stockElegido : undefined };
     const res = await fetch("/api/datasets/crear", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ empresaId, tipo, nombre: nombreTabla }),
+      body: JSON.stringify(body),
     });
-    const body = await res.json();
+    const respuesta = await res.json();
     setEnviandoTabla(false);
-    if (!res.ok) return setErrorTabla(body.error ?? "No se pudo crear la tabla");
+    if (!res.ok) return setErrorTabla(respuesta.error ?? "No se pudo crear la tabla");
     setCreandoTabla(false);
     setNombreTabla("");
+    setStockElegido("");
     setCargando(true);
     cargar();
   }
@@ -172,6 +188,16 @@ export default function CategoriaMovimientos({ tipo }: { tipo: TipoModulo }) {
             <label htmlFor="nombre-tabla">Nombre (opcional)</label>
             <input id="nombre-tabla" value={nombreTabla} onChange={(e) => setNombreTabla(e.target.value)} placeholder={titulo} />
           </div>
+          {tipo === "ventas" && (
+            <div className="campo" style={{ marginBottom: 10 }}>
+              <label htmlFor="stock-elegido-tabla">¿A qué Stock asocias el Punto de Venta para descontar al vender?</label>
+              <select id="stock-elegido-tabla" value={stockElegido} onChange={(e) => setStockElegido(e.target.value)}>
+                <option value="">Automático (recomendado)</option>
+                {stocksExistentes.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
+                <option value="nuevo">Crear un Stock nuevo</option>
+              </select>
+            </div>
+          )}
           {errorTabla && <p className="alerta alerta-error" role="alert">{errorTabla}</p>}
           <div style={{ display: "flex", gap: 8 }}>
             <button type="submit" className="btn btn-primario" disabled={enviandoTabla}>

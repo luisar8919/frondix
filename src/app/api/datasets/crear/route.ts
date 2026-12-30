@@ -28,12 +28,26 @@ const CLAVES_PLANTILLA_EXTRA = new Set(PLANTILLAS_EXTRA.map((p) => p.clave));
 // en stock.ts) creado bajo demanda -- así un módulo de servicios (ej.
 // Membresías) siempre tiene de dónde sacar precio/catálogo para el Punto de
 // Venta, sin depender de que exista un Stock o Menú real en la empresa.
-async function enlazarStockAutomatico(supabase: SupabaseClient, empresaId: string) {
+// stockElegidoId/soloParaIds: elección explícita del usuario al crear Ventas
+// ("¿a qué Stock asocias el Punto de Venta?", ver NuevoModuloForm/
+// CategoriaMovimientos) -- sin esto, se sigue comportando como siempre
+// (el primer Stock que encuentre). soloParaIds acota la elección a los
+// módulos recién insertados en ESTA llamada, para no re-enlazar de golpe
+// algún otro módulo de Ventas/Compras viejo y sin enlazar que ya hubiera en
+// la empresa de antes.
+async function enlazarStockAutomatico(
+  supabase: SupabaseClient,
+  empresaId: string,
+  stockElegidoId?: string,
+  soloParaIds?: string[]
+) {
   try {
     const { data: todos } = await supabase.from("datasets").select("id, nombre, columnas, reglas").eq("empresa_id", empresaId);
     if (!todos) return;
     const stock = todos.find((d) => esStock(d.columnas as Columna[]));
     const cProductoStock = stock ? (stock.columnas as Columna[]).find((c) => c.rol === "producto") : undefined;
+    const stockElegido = stockElegidoId ? todos.find((d) => d.id === stockElegidoId && esStock(d.columnas as Columna[])) : undefined;
+    const cProductoStockElegido = stockElegido ? (stockElegido.columnas as Columna[]).find((c) => c.rol === "producto") : undefined;
     // Servicios con insumos / Menú (ver esMenu en stock.ts): catálogo de
     // servicios con receta propia (ej. "Cambio de aceite" consume repuestos).
     // Un Producto de SERVICIOS (columna "estado" presente, ej. Órdenes de
@@ -92,6 +106,15 @@ async function enlazarStockAutomatico(supabase: SupabaseClient, empresaId: strin
       if (esServicio && tipo !== "compras" && (!menu || !cProductoMenu) && (!servicios || !cProductoServicios)) {
         await crearCatalogoServicios();
       }
+      // Para el módulo que el usuario acaba de crear eligiendo un Stock a
+      // mano, ese Stock gana sobre "el primer Stock que haya" -- cualquier
+      // otro módulo de este mismo loop sigue con el automático de siempre.
+      const stockParaEsteModulo =
+        soloParaIds?.includes(d.id) && stockElegido && cProductoStockElegido
+          ? { datasetId: stockElegido.id, columnaKey: cProductoStockElegido.key }
+          : stock && cProductoStock
+            ? { datasetId: stock.id, columnaKey: cProductoStock.key }
+            : undefined;
       const destino =
         esServicio && tipo !== "compras"
           ? menu && cProductoMenu
@@ -99,9 +122,7 @@ async function enlazarStockAutomatico(supabase: SupabaseClient, empresaId: strin
             : servicios && cProductoServicios
               ? { datasetId: servicios.id, columnaKey: cProductoServicios.key }
               : undefined
-          : stock && cProductoStock
-            ? { datasetId: stock.id, columnaKey: cProductoStock.key }
-            : undefined;
+          : stockParaEsteModulo;
       if (!destino) continue;
 
       const nuevasColumnas = columnas.map((c, i) => (i === idx ? { ...c, enlace: destino } : c));
@@ -144,7 +165,7 @@ export async function POST(req: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
 
-  const { empresaId, tipo, nombre, modulos } = await req.json();
+  const { empresaId, tipo, nombre, modulos, stockDatasetId } = await req.json();
   if (typeof empresaId !== "string") {
     return NextResponse.json({ error: "Falta empresaId" }, { status: 400 });
   }
@@ -215,7 +236,12 @@ export async function POST(req: NextRequest) {
   }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  await enlazarStockAutomatico(supabase, empresaId);
+  await enlazarStockAutomatico(
+    supabase,
+    empresaId,
+    typeof stockDatasetId === "string" ? stockDatasetId : undefined,
+    (datasets ?? []).map((d) => d.id as string)
+  );
 
   return NextResponse.json({ dataset: datasets?.[0], datasets });
 }
