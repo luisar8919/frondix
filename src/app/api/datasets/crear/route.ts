@@ -236,10 +236,16 @@ export async function POST(req: NextRequest) {
   }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+  // Si este mismo request creó un Stock nuevo (ej. "Crear un Stock nuevo" del
+  // selector), ese gana por defecto sobre cualquier Stock viejo que ya
+  // existiera en la empresa -- sin esto, el Ventas recién creado se enlazaría
+  // al primer Stock que "encuentre" (el viejo), no al que la persona recién
+  // pidió crear junto con él.
+  const stockRecienCreado = typeof stockDatasetId !== "string" ? (datasets ?? []).find((d) => esStock(d.columnas as Columna[])) : undefined;
   await enlazarStockAutomatico(
     supabase,
     empresaId,
-    typeof stockDatasetId === "string" ? stockDatasetId : undefined,
+    typeof stockDatasetId === "string" ? stockDatasetId : stockRecienCreado?.id,
     (datasets ?? []).map((d) => d.id as string)
   );
 
