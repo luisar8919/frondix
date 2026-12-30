@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 
 type Etapa = "prospecto" | "contactado" | "negociacion" | "cliente" | "perdido";
-interface Tarjeta { clave: string; nombre: string; telefono: string | null; etapa: Etapa; manual: boolean; totalGastado: number }
+interface Tarjeta { clave: string; nombre: string; telefono: string | null; etapa: Etapa; manual: boolean; totalGastado: number; vendedorId: string | null }
+interface MiembroEquipo { userId: string; rol: string; email: string }
 
 const COLUMNAS: { etapa: Etapa; titulo: string }[] = [
   { etapa: "prospecto", titulo: "Prospecto" },
@@ -21,6 +22,8 @@ const soles = (n: number) => `S/ ${n.toLocaleString("es-PE", { maximumFractionDi
 // que todavía no compraron nada se agregan a mano.
 export default function Pipeline() {
   const [tarjetas, setTarjetas] = useState<Tarjeta[] | null>(null);
+  const [equipo, setEquipo] = useState<MiembroEquipo[]>([]);
+  const [filtroVendedor, setFiltroVendedor] = useState("");
   const [error, setError] = useState("");
   const [agregando, setAgregando] = useState(false);
   const [nombre, setNombre] = useState("");
@@ -41,11 +44,23 @@ export default function Pipeline() {
         const body = await res.json();
         if (!res.ok) return setError(body.error ?? "No se pudo cargar el pipeline");
         setTarjetas(body.tarjetas);
+        setEquipo(body.equipo ?? []);
       })
       .catch(() => setError("No se pudo conectar con el servidor."));
   }
 
   useEffect(() => { cargar(); }, []);
+
+  async function asignarVendedor(t: Tarjeta, vendedorId: string) {
+    const valor = vendedorId || null;
+    setTarjetas((ts) => (ts ?? []).map((x) => (x.clave === t.clave ? { ...x, vendedorId: valor } : x)));
+    const res = await fetch(`/api/pipeline/${encodeURIComponent(t.clave)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ etapa: t.etapa, nombre: t.nombre, vendedorId: valor }),
+    });
+    if (!res.ok) cargar(); // revierte trayendo el estado real si falló
+  }
 
   async function moverA(t: Tarjeta, etapa: Etapa) {
     setTarjetas((ts) => (ts ?? []).map((x) => (x.clave === t.clave ? { ...x, etapa } : x)));
@@ -108,6 +123,13 @@ export default function Pipeline() {
           <p className="suave">En qué etapa está cada cliente o prospecto.</p>
         </div>
         <div className="acciones">
+          {equipo.length > 1 && (
+            <select value={filtroVendedor} onChange={(e) => setFiltroVendedor(e.target.value)} aria-label="Filtrar por vendedor">
+              <option value="">Todos los vendedores</option>
+              <option value="__sin_asignar__">Sin asignar</option>
+              {equipo.map((m) => <option key={m.userId} value={m.userId}>{m.email || m.userId}</option>)}
+            </select>
+          )}
           <button type="button" className="btn btn-primario" onClick={() => setAgregando((v) => !v)}>
             {agregando ? "Cancelar" : "+ Nuevo prospecto"}
           </button>
@@ -137,7 +159,12 @@ export default function Pipeline() {
       {tarjetas && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
           {COLUMNAS.map((col) => {
-            const lista = tarjetas.filter((t) => t.etapa === col.etapa);
+            const lista = tarjetas.filter((t) => {
+              if (t.etapa !== col.etapa) return false;
+              if (!filtroVendedor) return true;
+              if (filtroVendedor === "__sin_asignar__") return !t.vendedorId;
+              return t.vendedorId === filtroVendedor;
+            });
             return (
               <div
                 key={col.etapa}
@@ -172,10 +199,22 @@ export default function Pipeline() {
                       }}
                     >
                       <strong style={{ fontSize: 14 }}>
-                        {t.manual ? t.nombre : <Link href={`/dashboard/clientes/${encodeURIComponent(t.nombre)}`}>{t.nombre}</Link>}
+                        <Link href={`/dashboard/clientes/${encodeURIComponent(t.nombre)}`} onPointerDown={(e) => e.stopPropagation()}>{t.nombre}</Link>
                       </strong>
                       {t.telefono && <p className="suave pequeno" style={{ margin: "2px 0 0" }}>{t.telefono}</p>}
                       {t.totalGastado > 0 && <p className="suave pequeno" style={{ margin: "2px 0 0" }}>{soles(t.totalGastado)} gastado</p>}
+                      {equipo.length > 0 && (
+                        <select
+                          value={t.vendedorId ?? ""}
+                          onChange={(e) => asignarVendedor(t, e.target.value)}
+                          onPointerDown={(e) => e.stopPropagation()} // si no, arranca el arrastre de la tarjeta en vez de abrir el select
+                          className="pequeno"
+                          style={{ marginTop: 6, width: "100%" }}
+                        >
+                          <option value="">Sin asignar</option>
+                          {equipo.map((m) => <option key={m.userId} value={m.userId}>{m.email || m.userId}</option>)}
+                        </select>
+                      )}
                       <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
                         {idx > 0 && (
                           <button type="button" className="btn btn-fantasma" style={{ padding: "2px 8px", fontSize: 12 }} onClick={() => moverA(t, ORDEN[idx - 1])}>

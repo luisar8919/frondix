@@ -4,6 +4,7 @@ import { empresaDelUsuarioServidor } from "@/lib/sesionServidor";
 import { rolRestringido, rolEnEmpresa } from "@/lib/permisos";
 import { pipelineCompleto } from "@/lib/pipeline";
 import { normalizarTexto } from "@/lib/seguimiento";
+import { miembrosConEmail } from "@/lib/equipo";
 
 export async function GET() {
   const supabase = await crearClienteServidor();
@@ -14,8 +15,11 @@ export async function GET() {
   }
 
   try {
-    const tarjetas = await pipelineCompleto(supabase, sesion.empresaId);
-    return NextResponse.json({ tarjetas });
+    const [tarjetas, equipo] = await Promise.all([
+      pipelineCompleto(supabase, sesion.empresaId),
+      miembrosConEmail(supabase, sesion.empresaId),
+    ]);
+    return NextResponse.json({ tarjetas, equipo });
   } catch (e) {
     const faltaMigracion = e instanceof Error && /relation .* does not exist|PGRST205/.test(e.message);
     return NextResponse.json({ error: faltaMigracion ? "Falta ejecutar la migración 22 en Supabase." : (e instanceof Error ? e.message : "No se pudo cargar el pipeline") }, { status: 500 });
